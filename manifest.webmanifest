@@ -1,36 +1,24 @@
 {
-  "id": "./",
-  "name": "Yizhen 的每天穿搭",
+  "name": "Yizhen的每天穿搭",
   "short_name": "Yizhen穿搭",
-  "description": "根据天气、温度与个人评分，从自己的衣橱中推荐每日穿搭。",
-  "lang": "zh-CN",
-  "start_url": "./index.html?source=pwa",
+  "description": "拍照自动识别衣物，结合天气与偏好推荐每日穿搭。",
+  "id": "./",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
-  "orientation": "any",
-  "background_color": "#f7f4ef",
-  "theme_color": "#f8f4ee",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "portrait-primary",
+  "background_color": "#f6f1ec",
+  "theme_color": "#8f5f57",
+  "lang": "zh-CN",
   "categories": ["lifestyle", "utilities"],
-  "prefer_related_applications": false,
   "icons": [
-    {
-      "src": "./icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "./icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "./icons/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    {"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"./icons/icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ],
+  "shortcuts": [
+    {"name":"收录衣服","short_name":"收录","url":"./#add","icons":[{"src":"./icons/icon-192.png","sizes":"192x192"}]},
+    {"name":"查看衣橱","short_name":"衣橱","url":"./#wardrobe","icons":[{"src":"./icons/icon-192.png","sizes":"192x192"}]}
   ]
 }
