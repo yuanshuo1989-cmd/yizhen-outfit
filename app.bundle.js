@@ -1,13 +1,18 @@
-/* Yizhen Daily Outfit v2.1.0 classic browser bundle.
-   Generated from vision.js + app.js so file:// launches do not depend on ES-module CORS. */
-(()=>{
-'use strict';
 const MODEL_MODULE = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.4/+esm';
 const MODEL_ID = 'plhery/mobileclip2-onnx';
 const MODEL_SIZE = 's0';
 const MODEL_FILE = `onnx/${MODEL_SIZE}/vision_model`;
 const PROCESSOR_FILE = `onnx/${MODEL_SIZE}/preprocessor_config.json`;
 const PROTOTYPE_CACHE_KEY = 'yizhen-mobileclip2-s0-prototypes-v1';
+const MODEL_HOST_CACHE_KEY = 'yizhen-mobileclip2-host-v1';
+const MODEL_HOSTS = [
+  {url:'https://hf-mirror.com/',label:'国内加速源'},
+  {url:'https://huggingface.co/',label:'官方源'}
+];
+const MODULE_TIMEOUT_MS = 20000;
+const HOST_PROBE_TIMEOUT_MS = 8000;
+const MODEL_STALL_TIMEOUT_MS = 30000;
+const MODEL_TOTAL_TIMEOUT_MS = 8*60*1000;
 let enginePromise;
 let prototypePromise;
 
@@ -117,20 +122,67 @@ async function extractVisualFeatures(dataUrl,filename=''){
   return {color,palette:sorted.slice(0,4),pattern,edgeDensity,foregroundRatio:height/Math.max(width,1),filename};
 }
 
+function timeoutAfter(ms,message){
+  let timer;const promise=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);});
+  return {promise,cancel:()=>clearTimeout(timer)};
+}
+function resettableTimeout(ms,message){
+  let timer,rejectPromise;const promise=new Promise((_,reject)=>{rejectPromise=reject;});
+  const touch=()=>{clearTimeout(timer);timer=setTimeout(()=>rejectPromise(new Error(message)),ms);};touch();
+  return {promise,touch,cancel:()=>clearTimeout(timer)};
+}
+
+async function probeModelHost(host){
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),HOST_PROBE_TIMEOUT_MS);
+  try{
+    const url=`${host.url}${MODEL_ID}/resolve/main/${PROCESSOR_FILE}`;
+    const response=await fetch(url,{method:'GET',cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    await response.text();return true;
+  }catch{return false;}finally{clearTimeout(timer);}
+}
+
+async function chooseModelHost(progress){
+  let cached='';try{cached=localStorage.getItem(MODEL_HOST_CACHE_KEY)||'';}catch{}
+  const ordered=[...MODEL_HOSTS].sort((a,b)=>(b.url===cached?1:0)-(a.url===cached?1:0));
+  for(const host of ordered){
+    progress?.({stage:'host',progress:24,message:`正在连接 AI 模型${host.label}…`});
+    if(await probeModelHost(host))return host;
+  }
+  throw new Error('AI 模型源连接超时，已切换为基础识别');
+}
+
 async function getEngine(progress){
   if(location.protocol==='file:')throw new Error('本地文件模式不加载 AI 模型');
   if(!enginePromise){
     enginePromise=(async()=>{
       progress?.({stage:'module',progress:22,message:'正在加载本机 AI 引擎…'});
-      const transformers=await import(MODEL_MODULE);const {CLIPVisionModelWithProjection,AutoProcessor,RawImage,env}=transformers;
-      env.allowLocalModels=false;env.useBrowserCache=true;
-      progress?.({stage:'model',progress:30,message:'首次使用：正在下载并缓存 MobileCLIP2-S0（约 46 MB）…'});
-      const options={device:'wasm',dtype:'fp32',model_file_name:MODEL_FILE,progress_callback:data=>{const pct=Number(data?.progress);if(Number.isFinite(pct))progress?.({stage:'model',progress:30+pct*.45,message:'正在准备 MobileCLIP2-S0…'});}};
-      const [model,processor]=await Promise.all([
-        CLIPVisionModelWithProjection.from_pretrained(MODEL_ID,options),
-        AutoProcessor.from_pretrained(MODEL_ID,{config_file_name:PROCESSOR_FILE})
-      ]);
-      return {model,processor,RawImage};
+      const moduleTimeout=timeoutAfter(MODULE_TIMEOUT_MS,'AI 运行库连接超时，已切换为基础识别');
+      let transformers;
+      try{transformers=await Promise.race([import(MODEL_MODULE),moduleTimeout.promise]);}finally{moduleTimeout.cancel();}
+      const {CLIPVisionModelWithProjection,AutoProcessor,RawImage,env}=transformers;
+      const host=await chooseModelHost(progress);
+      env.allowLocalModels=false;env.allowRemoteModels=true;env.useBrowserCache=true;env.remoteHost=host.url;
+      progress?.({stage:'model',progress:30,message:`首次使用：正从${host.label}下载并缓存 MobileCLIP2-S0（约 46 MB）…`});
+      const stallTimeout=resettableTimeout(MODEL_STALL_TIMEOUT_MS,'AI 模型下载 30 秒无进度，已切换为基础识别');
+      const totalTimeout=timeoutAfter(MODEL_TOTAL_TIMEOUT_MS,'AI 模型准备超时，已切换为基础识别');
+      const touchProgress=data=>{
+        stallTimeout.touch();
+        const pct=Number(data?.progress);
+        if(Number.isFinite(pct))progress?.({stage:'model',progress:30+pct*.45,message:`正在从${host.label}准备 MobileCLIP2-S0…`});
+      };
+      const options={device:'wasm',dtype:'fp32',model_file_name:MODEL_FILE,progress_callback:touchProgress};
+      try{
+        const [model,processor]=await Promise.race([
+          Promise.all([
+            CLIPVisionModelWithProjection.from_pretrained(MODEL_ID,options),
+            AutoProcessor.from_pretrained(MODEL_ID,{config_file_name:PROCESSOR_FILE,progress_callback:touchProgress})
+          ]),
+          stallTimeout.promise,totalTimeout.promise
+        ]);
+        try{localStorage.setItem(MODEL_HOST_CACHE_KEY,host.url);}catch{}
+        return {model,processor,RawImage};
+      }finally{stallTimeout.cancel();totalTimeout.cancel();}
     })().catch(error=>{enginePromise=null;throw error;});
   }
   return enginePromise;
@@ -204,7 +256,9 @@ async function analyzeClothingImage(dataUrl,{filename='',progress}={}){
 function resetVisionModel(){enginePromise=null;prototypePromise=null;try{localStorage.removeItem(PROTOTYPE_CACHE_KEY);}catch{}}
 const visionInfo={modelId:MODEL_ID,modelSize:MODEL_SIZE,module:MODEL_MODULE,prototypeCount:PROTOTYPES.length};
 
-const APP_VERSION='2.1.0';
+
+
+const APP_VERSION='2.1.1';
 const DB_NAME='yizhen-daily-outfit';
 const DB_VERSION=1;
 const state={clothes:[],history:[],weather:null,currentImage:null,currentAnalysis:null,currentOutfit:[],rating:0,dirtyFields:new Set(),autoFill:true,recognizing:false,deferredPrompt:null};
@@ -415,6 +469,3 @@ async function init(){
   $('#todayLabel').textContent=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(new Date());bindEvents();await loadState();const initialView=location.hash.replace('#','');if(['home','add','wardrobe','history','backup'].includes(initialView))navigate(initialView);await registerServiceWorker();
 }
 init().catch(error=>{console.error(error);showToast(`应用初始化失败：${error.message||error}`,5000);});
-
-
-})();

@@ -1,6 +1,6 @@
 import {analyzeClothingImage,resetVisionModel} from './vision.js';
 
-const APP_VERSION='2.1.0';
+const APP_VERSION='2.1.1';
 const DB_NAME='yizhen-daily-outfit';
 const DB_VERSION=1;
 const state={clothes:[],history:[],weather:null,currentImage:null,currentAnalysis:null,currentOutfit:[],rating:0,dirtyFields:new Set(),autoFill:true,recognizing:false,deferredPrompt:null};
