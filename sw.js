@@ -1,15 +1,13 @@
-const APP_CACHE='yizhen-app-v2.0.1';
-const AI_CACHE='yizhen-ai-runtime-v1';
-const CORE=['./','./index.html','./styles.css','./app.bundle.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png','./icons/apple-touch-icon.png','./icons/favicon-32.png'];
+const APP_CACHE='yizhen-app-v2.1.0';
+const AI_CACHE='yizhen-ai-runtime-v2';
+const CORE=['./','./index.html','./styles.css','./app.bundle.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png','./icons/apple-touch-icon.png','./icons/favicon-32.png','./ai-prototypes/blouse_cream.webp','./ai-prototypes/boots_black.webp','./ai-prototypes/cardigan_gray.webp','./ai-prototypes/dress_black.webp','./ai-prototypes/dress_flower.webp','./ai-prototypes/handbag_brown.webp','./ai-prototypes/hat_beige.webp','./ai-prototypes/hoodie_gray.webp','./ai-prototypes/hoodie_red.webp','./ai-prototypes/jacket_bomber.webp','./ai-prototypes/jacket_denim.webp','./ai-prototypes/jeans_blue.webp','./ai-prototypes/leggings_black.webp','./ai-prototypes/puffer_black.webp','./ai-prototypes/puffer_white.webp','./ai-prototypes/sandals_tan.webp','./ai-prototypes/scarf_plaid.webp','./ai-prototypes/shirt_blue.webp','./ai-prototypes/shirt_white.webp','./ai-prototypes/shorts_beige.webp','./ai-prototypes/skirt_denim.webp','./ai-prototypes/skirt_pleated.webp','./ai-prototypes/sneakers_white.webp','./ai-prototypes/sweater_beige.webp','./ai-prototypes/sweater_navy.webp','./ai-prototypes/sweatshirt_green.webp','./ai-prototypes/tank_black.webp','./ai-prototypes/trench_beige.webp','./ai-prototypes/trench_navy.webp','./ai-prototypes/trousers_black.webp','./ai-prototypes/tshirt_black.webp','./ai-prototypes/tshirt_white.webp'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(APP_CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('yizhen-app-')&&key!==APP_CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',event=>{
   const request=event.request;if(request.method!=='GET')return;const url=new URL(request.url);
-  if(request.mode==='navigate'){
-    event.respondWith(fetch(request).then(response=>{const copy=response.clone();caches.open(APP_CACHE).then(cache=>cache.put('./index.html',copy));return response;}).catch(()=>caches.match('./index.html')));return;
-  }
-  const isAI=/cdn\.jsdelivr\.net|huggingface\.co|hf\.co|onnx|mobilenet|transformers/i.test(url.href);
-  if(isAI){event.respondWith(caches.open(AI_CACHE).then(async cache=>{const cached=await cache.match(request);if(cached)return cached;const response=await fetch(request);if(response.ok||response.type==='opaque')cache.put(request,response.clone());return response;}));return;}
-  if(url.origin===self.location.origin){event.respondWith(caches.match(request).then(cached=>cached||fetch(request).then(response=>{if(response.ok)caches.open(APP_CACHE).then(cache=>cache.put(request,response.clone()));return response;})));}
+  if(request.mode==='navigate'){event.respondWith(fetch(request).then(response=>{const copy=response.clone();caches.open(APP_CACHE).then(cache=>cache.put('./index.html',copy));return response;}).catch(()=>caches.match('./index.html')));return;}
+  // Transformers.js owns the cross-origin model cache. Avoid a duplicate 46 MB Service Worker copy.
+  if(url.origin!==self.location.origin)return;
+  event.respondWith(caches.match(request).then(cached=>cached||fetch(request).then(response=>{if(response.ok)caches.open(APP_CACHE).then(cache=>cache.put(request,response.clone()));return response;})));
 });
 self.addEventListener('message',event=>{if(event.data?.type==='CLEAR_AI_CACHE')event.waitUntil(caches.delete(AI_CACHE));});
