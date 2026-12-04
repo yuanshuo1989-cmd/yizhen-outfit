@@ -2,7 +2,7 @@
   'use strict';
 
   const VERSION='2.1.2';
-  const BUILD='2026-12-04-r7';
+  const BUILD='2026-12-04-r8';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
@@ -12,7 +12,7 @@
   const MODEL_MIN_BYTES=30*1024*1024;
   const MODEL_MAX_BYTES=160*1024*1024;
   const EXPECTED_SHA256='13d20ebfa8a8f63890eb2727fe4dc63009ff970f43e0f7d9d2ed999659f70c8a';
-  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,iosDirectSession:240000,iosFallbackFetch:180000,iosFallbackSession:180000,inference:60000,modelCheck:15000};
+  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,iosDirectSession:240000,iosGetProbe:45000,iosFallbackFetch:300000,iosFallbackSession:180000,inference:60000,modelCheck:15000};
   const IOS_FALLBACK_MAX_BYTES=64*1024*1024;
   const RUNTIME_VERSION='1.20.1';
   const RUNTIME_WASM_FILE='ort-wasm-simd-threaded.wasm';
@@ -102,6 +102,25 @@
   function readableBytes(bytes){
     if(!Number.isFinite(bytes)||bytes<=0)return '未知大小';
     return `${(bytes/1024/1024).toFixed(1)} MB`;
+  }
+
+  function responseFacts(response){
+    return {
+      status:response?.status??0,
+      statusText:response?.statusText||'',
+      type:response?.type||'unknown',
+      redirected:Boolean(response?.redirected),
+      url:response?.url||'',
+      contentType:response?.headers?.get('content-type')||'',
+      contentLength:response?.headers?.get('content-length')||'',
+      contentRange:response?.headers?.get('content-range')||'',
+      acceptRanges:response?.headers?.get('accept-ranges')||'',
+      contentEncoding:response?.headers?.get('content-encoding')||''
+    };
+  }
+
+  function formatResponseFacts(facts){
+    return [`HTTP ${facts.status} ${facts.statusText}`.trim(),`type=${facts.type}`,`Content-Type=${facts.contentType||'未提供'}`,`Content-Length=${facts.contentLength||'未提供'}`,`Content-Range=${facts.contentRange||'未提供'}`,`Accept-Ranges=${facts.acceptRanges||'未提供'}`,`Content-Encoding=${facts.contentEncoding||'未提供'}`,`redirected=${facts.redirected}`,facts.url&&`最终URL=${facts.url}`].filter(Boolean).join('\n');
   }
 
   function prefixText(buffer){
@@ -263,13 +282,16 @@
 
   function configureRuntime(runtime){
     const {ort,source}=runtime;
-    const ios=deviceProfile().ios;
     ort.env.wasm.numThreads=1;
-    ort.env.wasm.simd=!ios;
+    // ORT 1.20.1 publishes ort-wasm-simd-threaded.wasm only. env.simd=false
+    // does not select a non-SIMD runtime and is invalid without a matching
+    // non-SIMD binary. Keep SIMD detection/build aligned; numThreads=1 still
+    // disables worker threads and SharedArrayBuffer requirements.
+    ort.env.wasm.simd=true;
     ort.env.wasm.proxy=false;
-    ort.env.wasm.wasmPaths={
-      [RUNTIME_WASM_FILE]:new URL(RUNTIME_WASM_FILE,source.base).href
-    };
+    // Restore the r5 prefix form. ORT 1.20.1 had compatibility problems with
+    // partial object overrides and could report "no available backend".
+    ort.env.wasm.wasmPaths=source.base;
     return {ort,source};
   }
 
@@ -316,43 +338,67 @@
     }
     const directUrl=new URL(MODEL_URL);
     directUrl.searchParams.set('ios-direct',BUILD);
-    emit(onStatus,'ios-direct-session','iPhone 正在直接读取并初始化模型…',`单线程、关闭 SIMD/proxy、基础图优化；模型 ${readableBytes(probe.bytes)}`);
+    const getProbe=await probeIOSModelGet(onStatus);
+    emit(onStatus,'ios-direct-session','iPhone 正在直接读取并初始化模型…',`单线程、proxy关闭、SIMD与ORT 1.20.1构建匹配；GET ${getProbe.status}；模型 ${readableBytes(probe.bytes)}`);
     let directError=null;
     try{
       const session=await raceTimeout(
         ort.InferenceSession.create(directUrl.href,iosSessionOptions()),
         TIMEOUTS.iosDirectSession,
-        ()=>new VisionError('IOS_DIRECT_SESSION_TIMEOUT','ios-direct-session','iPhone URL 直传初始化超过 240 秒。',{details:`URL：${directUrl.href}\n大小：${readableBytes(probe.bytes)}\nORT：${RUNTIME_VERSION}\nWASM：${source.name}/${RUNTIME_WASM_FILE}\nPWA：${profile.standalone?'是':'否'}`,remedy:'应用将自动尝试有上限的低内存 ArrayBuffer 回退。'})
+        ()=>new VisionError('IOS_DIRECT_SESSION_TIMEOUT','ios-direct-session','iPhone URL 直传初始化超过 240 秒。',{details:`URL：${directUrl.href}\n大小：${readableBytes(probe.bytes)}\nGET探测：\n${formatResponseFacts(getProbe)}\nORT：${RUNTIME_VERSION}\nWASM：${source.name}/${RUNTIME_WASM_FILE}\nPWA：${profile.standalone?'是':'否'}`,remedy:'应用将自动尝试有上限的低内存 ArrayBuffer 回退。'})
       );
       return validateSessionMetadata(session);
     }catch(error){
       directError=error;
     }
-    return createIOSBufferFallback(runtime,probe,onStatus,directError);
+    return createIOSBufferFallback(runtime,probe,getProbe,onStatus,directError);
   }
 
-  async function createIOSBufferFallback(runtime,probe,onStatus,directError){
+  async function probeIOSModelGet(onStatus){
+    emit(onStatus,'ios-model-get-probe','iPhone 正在验证模型正文 GET/Range…','请求前 1024 字节并记录实际响应头');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUTS.iosGetProbe);
+    let response=null;
+    try{
+      const url=new URL(MODEL_URL);url.searchParams.set('ios-probe',BUILD);
+      response=await fetch(url.href,{method:'GET',cache:'no-store',credentials:'same-origin',redirect:'follow',signal:controller.signal,headers:{Range:'bytes=0-1023',Accept:'application/octet-stream'}});
+      const facts=responseFacts(response);
+      if(!response.ok&&response.status!==206)throw new VisionError('MODEL_FETCH_FAILED','ios-model-get-probe',`模型正文 GET/Range 返回 HTTP ${response.status}。`,{details:formatResponseFacts(facts),remedy:'检查 GitHub Pages 对模型 GET/Range 的响应及模型是否真正发布。'});
+      const reader=response.body?.getReader?.();
+      if(reader){await reader.read();await reader.cancel().catch(()=>{});}else{await response.arrayBuffer();}
+      return facts;
+    }catch(error){
+      if(error instanceof VisionError)throw error;
+      const facts=response?formatResponseFacts(responseFacts(response)):'未收到 HTTP Response';
+      if(error?.name==='AbortError')throw new VisionError('MODEL_FETCH_FAILED','ios-model-get-probe','模型正文 GET/Range 在45秒内未返回。',{details:`${facts}\n原始异常：${String(error?.stack||error)}`,remedy:'HEAD 可用不代表正文 GET 可用；检查 Pages 大文件响应、网络和 Service Worker 控制。',cause:error});
+      throw new VisionError('MODEL_FETCH_FAILED','ios-model-get-probe','模型正文 GET/Range 失败。',{details:`${facts}\n原始异常：${String(error?.stack||error)}`,remedy:'检查 Pages 大文件 GET、Range、Content-Length 及 Safari 网络错误。',cause:error});
+    }finally{clearTimeout(timer);}
+  }
+
+  async function createIOSBufferFallback(runtime,probe,getProbe,onStatus,directError){
     const {ort,source}=configureRuntime(runtime),reported=Number(probe.bytes)||0;
     if(reported>IOS_FALLBACK_MAX_BYTES){
-      throw new VisionError('IOS_FALLBACK_SIZE_LIMIT','ios-buffer-fetch',`模型 ${readableBytes(reported)} 超过 iPhone 回退上限 ${readableBytes(IOS_FALLBACK_MAX_BYTES)}。`,{details:`URL 直传原始错误：${String(directError?.stack||directError)}\nORT：${RUNTIME_VERSION}\nWASM：${source.base}${RUNTIME_WASM_FILE}`,remedy:'不能安全建立页面 ArrayBuffer；请复制诊断信息。',cause:directError});
+      throw new VisionError('MODEL_FETCH_FAILED','ios-buffer-fetch',`模型 ${readableBytes(reported)} 超过 iPhone 回退上限 ${readableBytes(IOS_FALLBACK_MAX_BYTES)}。`,{details:`GET探测：\n${formatResponseFacts(getProbe)}\nURL 直传原始错误：${String(directError?.stack||directError)}\nORT：${RUNTIME_VERSION}\nWASM：${source.base}${RUNTIME_WASM_FILE}`,remedy:'不能安全建立页面 ArrayBuffer；请复制诊断信息。',cause:directError});
     }
     emit(onStatus,'ios-buffer-fetch','URL 直传失败，尝试低内存模型读取…',`上限 ${readableBytes(IOS_FALLBACK_MAX_BYTES)}；不分块、不缓存、不经过 Service Worker clone`);
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),TIMEOUTS.iosFallbackFetch);
-    let buffer=null;
+    let buffer=null,response=null,facts=null;
     try{
-      const response=await fetch(MODEL_URL,{cache:'no-store',credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/octet-stream'}});
-      if(!response.ok)throw new VisionError('IOS_FALLBACK_HTTP_ERROR','ios-buffer-fetch',`iPhone 回退请求失败：HTTP ${response.status}。`,{details:MODEL_URL});
+      const fallbackUrl=new URL(MODEL_URL);fallbackUrl.searchParams.set('ios-buffer',BUILD);
+      response=await fetch(fallbackUrl.href,{method:'GET',cache:'no-store',credentials:'same-origin',redirect:'follow',signal:controller.signal,headers:{Accept:'application/octet-stream'}});
+      facts=responseFacts(response);
+      if(!response.ok)throw new VisionError('MODEL_FETCH_FAILED','ios-buffer-fetch',`iPhone 模型正文 GET 返回 HTTP ${response.status}。`,{details:formatResponseFacts(facts)});
       const length=Number(response.headers.get('content-length')||reported||0);
-      if(length>IOS_FALLBACK_MAX_BYTES)throw new VisionError('IOS_FALLBACK_SIZE_LIMIT','ios-buffer-fetch',`模型响应 ${readableBytes(length)} 超过回退上限。`,{details:MODEL_URL});
+      if(length>IOS_FALLBACK_MAX_BYTES)throw new VisionError('MODEL_FETCH_FAILED','ios-buffer-fetch',`模型响应 ${readableBytes(length)} 超过回退上限。`,{details:formatResponseFacts(facts)});
       buffer=await response.arrayBuffer();
       validateModelBuffer(buffer,response.headers.get('content-type')||'');
-      if(buffer.byteLength>IOS_FALLBACK_MAX_BYTES)throw new VisionError('IOS_FALLBACK_SIZE_LIMIT','ios-buffer-fetch',`实际模型 ${readableBytes(buffer.byteLength)} 超过回退上限。`,{details:MODEL_URL});
+      if(buffer.byteLength>IOS_FALLBACK_MAX_BYTES)throw new VisionError('MODEL_FETCH_FAILED','ios-buffer-fetch',`实际模型 ${readableBytes(buffer.byteLength)} 超过回退上限。`,{details:formatResponseFacts(facts)});
     }catch(error){
       clearTimeout(timer);
-      if(error?.name==='AbortError')throw new VisionError('IOS_FALLBACK_FETCH_TIMEOUT','ios-buffer-fetch','iPhone 回退读取模型超过 180 秒。',{details:`URL：${MODEL_URL}\nURL 直传错误：${String(directError?.stack||directError)}`,remedy:'检查 Pages 下载速度，或改用同源 ORT 运行库后重试。',cause:error});
+      const httpFacts=facts?formatResponseFacts(facts):'未收到 HTTP Response';
+      if(error?.name==='AbortError')throw new VisionError('MODEL_FETCH_FAILED','ios-buffer-fetch','iPhone 模型正文 GET/读取超过300秒。',{details:`${httpFacts}\n原始异常：${String(error?.stack||error)}\nURL直传错误：${String(directError?.stack||directError)}`,remedy:'HEAD 可用但正文读取超时；检查 Pages 大文件下载、上海网络及 Safari 进程状态。',cause:error});
       if(error instanceof VisionError)throw error;
-      throw new VisionError('IOS_FALLBACK_FETCH_FAILED','ios-buffer-fetch','iPhone 有上限的模型读取失败。',{details:`回退错误：${String(error?.stack||error)}\nURL 直传错误：${String(directError?.stack||directError)}`,remedy:'复制诊断信息。',cause:error});
+      throw new VisionError('MODEL_FETCH_FAILED','ios-buffer-fetch','iPhone 模型正文 GET/读取失败。',{details:`${httpFacts}\n原始异常：${String(error?.stack||error)}\nURL直传错误：${String(directError?.stack||directError)}`,remedy:'根据 HTTP status、Content-Type、Content-Length 和原始异常检查 Pages/网络。',cause:error});
     }finally{clearTimeout(timer);}
     emit(onStatus,'ios-buffer-session','模型已读取，正在以低内存设置初始化 WASM…',`${readableBytes(buffer.byteLength)}；单一 ArrayBuffer；无 Cache Storage 副本`);
     try{
@@ -366,7 +412,7 @@
       const raw=String(error?.stack||error),memoryHint=/memory|allocation|out of bounds|abort|compile|wasm/i.test(raw);
       buffer=null;
       if(error instanceof VisionError)throw error;
-      throw new VisionError(memoryHint?'IOS_WASM_OR_MEMORY_FAILED':'IOS_FALLBACK_SESSION_FAILED','ios-buffer-session','iPhone 已完整读取模型，但 ONNX/WASM 初始化仍失败。',{details:`回退原始错误：${raw}\nURL 直传原始错误：${String(directError?.stack||directError)}\nORT：${RUNTIME_VERSION}\nWASM：${source.base}${RUNTIME_WASM_FILE}\nSIMD：关闭；线程：1；proxy：关闭`,remedy:memoryHint?'属于 WASM 编译或内存分配阶段；关闭其他 Safari 标签页并重启 PWA。':'复制完整诊断信息。',cause:error});
+      throw new VisionError('WASM_RUNTIME_FAILED','ios-buffer-session','模型正文已完整读取，但 ONNX/WASM 初始化失败。',{details:`模型GET：\n${facts?formatResponseFacts(facts):'未知'}\n回退原始错误：${raw}\nURL直传原始错误：${String(directError?.stack||directError)}\nORT：${RUNTIME_VERSION}\nWASM：${source.base}${RUNTIME_WASM_FILE}\nSIMD：开启并匹配wasm；线程：1；proxy：关闭\n内存相关：${memoryHint?'是':'否'}`,remedy:memoryHint?'属于 WASM 编译或内存分配阶段；关闭其他 Safari 标签页并重启 PWA。':'检查 ORT JS/WASM 同版本同目录及原始异常。',cause:error});
     }
   }
 

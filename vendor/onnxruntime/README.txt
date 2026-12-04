@@ -18,4 +18,4 @@ r7 会优先从本目录加载以下两个完全匹配的 1.20.1 dist 文件：
 - 不要混用不同版本的 ort.min.js 和 wasm。
 - 不要改 wasm 文件名。
 - ort-wasm-simd-threaded.wasm 小于 GitHub 网页上传的 25 MB 限制；也可通过 GitHub Desktop 提交。
-- iPhone 运行时仍会强制 numThreads=1、proxy=false、simd=false；这里的 wasm 文件名由 ORT 1.20.1 dist 固定，文件本身支持运行时功能选择。
+- iPhone 运行时强制 numThreads=1、proxy=false。ORT 1.20.1 发布目录只有 ort-wasm-simd-threaded.wasm，因此 SIMD 设置必须与该构建保持匹配；不能仅设置 simd=false 而继续提供 SIMD WASM。

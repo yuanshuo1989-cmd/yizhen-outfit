@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const APP_VERSION='2.1.2',BUILD='2026-12-04-r7',DB_NAME='YizhenOutfitDB',DB_VERSION=2;
+const APP_VERSION='2.1.2',BUILD='2026-12-04-r8',DB_NAME='YizhenOutfitDB',DB_VERSION=2;
 const WEATHER_TEXT={0:'晴朗',1:'大致晴朗',2:'多云',3:'阴天',45:'有雾',48:'雾凇',51:'毛毛雨',53:'毛毛雨',55:'较强毛毛雨',56:'冻毛雨',57:'强冻毛雨',61:'小雨',63:'中雨',65:'大雨',66:'冻雨',67:'强冻雨',71:'小雪',73:'中雪',75:'大雪',77:'米雪',80:'阵雨',81:'较强阵雨',82:'强阵雨',85:'阵雪',86:'强阵雪',95:'雷雨',96:'雷雨伴冰雹',99:'强雷雨伴冰雹'};
 const WET_CODES=new Set([51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99]);
 let db,currentPhoto='',currentFile=null,toastTimer,weather=null,lastRecognitionError=null;
@@ -32,6 +32,7 @@ function recognitionStage({stage,message,detail}){
     'model-validate':78,
     'session-create':82,
     'ios-model-probe':12,
+    'ios-model-get-probe':18,
     'ios-direct-session':72,
     'ios-buffer-fetch':48,
     'ios-buffer-session':82,
