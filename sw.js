@@ -1,13 +1,15 @@
-const APP_CACHE='yizhen-app-v2.1.1';
-const AI_CACHE='yizhen-ai-runtime-v2';
-const CORE=['./','./index.html','./styles.css','./app.bundle.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png','./icons/apple-touch-icon.png','./icons/favicon-32.png','./ai-prototypes/blouse_cream.webp','./ai-prototypes/boots_black.webp','./ai-prototypes/cardigan_gray.webp','./ai-prototypes/dress_black.webp','./ai-prototypes/dress_flower.webp','./ai-prototypes/handbag_brown.webp','./ai-prototypes/hat_beige.webp','./ai-prototypes/hoodie_gray.webp','./ai-prototypes/hoodie_red.webp','./ai-prototypes/jacket_bomber.webp','./ai-prototypes/jacket_denim.webp','./ai-prototypes/jeans_blue.webp','./ai-prototypes/leggings_black.webp','./ai-prototypes/puffer_black.webp','./ai-prototypes/puffer_white.webp','./ai-prototypes/sandals_tan.webp','./ai-prototypes/scarf_plaid.webp','./ai-prototypes/shirt_blue.webp','./ai-prototypes/shirt_white.webp','./ai-prototypes/shorts_beige.webp','./ai-prototypes/skirt_denim.webp','./ai-prototypes/skirt_pleated.webp','./ai-prototypes/sneakers_white.webp','./ai-prototypes/sweater_beige.webp','./ai-prototypes/sweater_navy.webp','./ai-prototypes/sweatshirt_green.webp','./ai-prototypes/tank_black.webp','./ai-prototypes/trench_beige.webp','./ai-prototypes/trench_navy.webp','./ai-prototypes/trousers_black.webp','./ai-prototypes/tshirt_black.webp','./ai-prototypes/tshirt_white.webp'];
-self.addEventListener('install',event=>{event.waitUntil(caches.open(APP_CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()));});
-self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('yizhen-app-')&&key!==APP_CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
+const APP_VERSION='2.1.2';
+const SHELL_CACHE=`yizhen-shell-v${APP_VERSION}`;
+const MODEL_CACHE='yizhen-models-v1';
+const SHELL=['./','./index.html','./styles.css','./app.bundle.js','./vision.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./VERSION.txt'];
+self.addEventListener('install',event=>{event.waitUntil(caches.open(SHELL_CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));});
+self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('yizhen-shell-')&&k!==SHELL_CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',event=>{
-  const request=event.request;if(request.method!=='GET')return;const url=new URL(request.url);
-  if(request.mode==='navigate'){event.respondWith(fetch(request).then(response=>{const copy=response.clone();caches.open(APP_CACHE).then(cache=>cache.put('./index.html',copy));return response;}).catch(()=>caches.match('./index.html')));return;}
-  // Transformers.js owns the cross-origin model cache. Avoid a duplicate 46 MB Service Worker copy.
+  const req=event.request,url=new URL(req.url);
+  if(req.method!=='GET')return;
+  if(url.origin===self.location.origin&&url.pathname.endsWith('/models/mobileclip2-s0/vision_model.onnx')){
+    event.respondWith(caches.open(MODEL_CACHE).then(async cache=>{const hit=await cache.match(req);if(hit)return hit;const res=await fetch(req);if(res.ok)cache.put(req,res.clone());return res;}));return;
+  }
   if(url.origin!==self.location.origin)return;
-  event.respondWith(caches.match(request).then(cached=>cached||fetch(request).then(response=>{if(response.ok)caches.open(APP_CACHE).then(cache=>cache.put(request,response.clone()));return response;})));
+  event.respondWith(caches.match(req).then(hit=>{const fresh=fetch(req).then(res=>{if(res.ok)caches.open(SHELL_CACHE).then(c=>c.put(req,res.clone()));return res;}).catch(()=>hit);return hit||fresh;}));
 });
-self.addEventListener('message',event=>{if(event.data?.type==='CLEAR_AI_CACHE')event.waitUntil(caches.delete(AI_CACHE));});

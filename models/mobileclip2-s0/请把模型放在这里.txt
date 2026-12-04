@@ -1,0 +1,11 @@
+请把你已经下载好的文件保持原名放到当前文件夹：
+
+vision_model.onnx
+
+最终完整路径必须是：
+models/mobileclip2-s0/vision_model.onnx
+
+期望 SHA-256：
+13d20ebfa8a8f63890eb2727fe4dc63009ff970f43e0f7d9d2ed999659f70c8a
+
+本 ZIP 故意不包含模型本体。放好模型后，再把整个 PWA 文件夹的内容上传到 GitHub 仓库根目录。
