@@ -2,7 +2,7 @@
   'use strict';
 
   const VERSION='2.1.2';
-  const BUILD='2026-12-04-r5';
+  const BUILD='2026-12-04-r6';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
@@ -12,7 +12,7 @@
   const MODEL_MIN_BYTES=30*1024*1024;
   const MODEL_MAX_BYTES=160*1024*1024;
   const EXPECTED_SHA256='13d20ebfa8a8f63890eb2727fe4dc63009ff970f43e0f7d9d2ed999659f70c8a';
-  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,inference:60000,modelCheck:15000};
+  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,iosDirectSession:240000,inference:60000,modelCheck:15000};
   const RUNTIME_VERSION='1.20.1';
   const RUNTIME_SOURCES=[
     {name:'npmmirror',base:`https://registry.npmmirror.com/onnxruntime-web/${RUNTIME_VERSION}/files/dist/`},
@@ -61,6 +61,13 @@
   let prototypePromise=null;
   let lastStage='idle';
   let lastError=null;
+
+  function deviceProfile(){
+    const ua=navigator.userAgent||'',platform=navigator.platform||'';
+    const ios=/iPhone|iPad|iPod/i.test(ua)||(platform==='MacIntel'&&Number(navigator.maxTouchPoints)>1);
+    const standalone=Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches||navigator.standalone);
+    return {ios,standalone,ua,platform,maxTouchPoints:Number(navigator.maxTouchPoints)||0};
+  }
 
   class VisionError extends Error{
     constructor(code,stage,message,{details='',remedy='',cause=null}={}){
@@ -242,12 +249,24 @@
     }
   }
 
-  async function createSession(buffer,runtime,onStatus){
+  function configureRuntime(runtime){
     const {ort,source}=runtime;
     ort.env.wasm.numThreads=1;
     ort.env.wasm.simd=true;
     ort.env.wasm.proxy=false;
     ort.env.wasm.wasmPaths=source.base;
+    return {ort,source};
+  }
+
+  function validateSessionMetadata(session){
+    if(!session?.inputNames?.length||!session?.outputNames?.length){
+      throw new VisionError('SESSION_METADATA_INVALID','session-create','模型已打开，但没有可用的输入或输出。',{details:`inputs=${JSON.stringify(session?.inputNames)} outputs=${JSON.stringify(session?.outputNames)}`,remedy:'请确认模型 SHA-256 与说明中的值一致。'});
+    }
+    return session;
+  }
+
+  async function createSession(buffer,runtime,onStatus){
+    const {ort,source}=configureRuntime(runtime);
     emit(onStatus,'session-create','正在初始化本地推理引擎…',`WASM 来源：${source.name}`);
     try{
       const session=await raceTimeout(
@@ -255,13 +274,36 @@
         TIMEOUTS.session,
         ()=>new VisionError('SESSION_INIT_TIMEOUT','session-create','ONNX 模型初始化超过 90 秒。',{details:`运行时：${source.name}；WASM：${source.base}`,remedy:'通常表示 WASM 文件被拦截、设备内存不足或模型不兼容。请复制下方诊断信息。'})
       );
-      if(!session?.inputNames?.length||!session?.outputNames?.length){
-        throw new VisionError('SESSION_METADATA_INVALID','session-create','模型已打开，但没有可用的输入或输出。',{details:`inputs=${JSON.stringify(session?.inputNames)} outputs=${JSON.stringify(session?.outputNames)}`,remedy:'请确认模型 SHA-256 与说明中的值一致。'});
-      }
-      return session;
+      return validateSessionMetadata(session);
     }catch(error){
       if(error instanceof VisionError)throw error;
       throw new VisionError('SESSION_INIT_FAILED','session-create','ONNX Runtime 无法初始化该模型。',{details:String(error?.stack||error),remedy:'检查模型是否完整、WASM 来源是否可访问，以及 Safari 是否有足够可用内存。',cause:error});
+    }
+  }
+
+  async function createIOSDirectSession(runtime,onStatus){
+    const profile=deviceProfile(),{ort,source}=configureRuntime(runtime);
+    emit(onStatus,'ios-model-probe','iPhone 低内存模式：检查模型响应…','此检查只验证 URL；下一步才会实际读取并初始化约 40 MB 模型');
+    const probe=await checkModel();
+    if(!probe.ok){
+      const original=probe.error;
+      throw new VisionError(original?.code||'IOS_MODEL_PROBE_FAILED','ios-model-probe',original?.message||'iPhone 模型预检查失败。',{details:probe.diagnostic||MODEL_URL,remedy:original?.remedy||modelHint(),cause:original});
+    }
+    const directUrl=new URL(MODEL_URL);
+    directUrl.searchParams.set('ios-direct',BUILD);
+    emit(onStatus,'ios-direct-session','iPhone 正在直接读取并初始化模型…',`不经过 Service Worker 缓存，不在页面中拼接 ArrayBuffer；模型 ${readableBytes(probe.bytes)}`);
+    try{
+      const session=await raceTimeout(
+        ort.InferenceSession.create(directUrl.href,{executionProviders:['wasm'],graphOptimizationLevel:'all'}),
+        TIMEOUTS.iosDirectSession,
+        ()=>new VisionError('IOS_DIRECT_SESSION_TIMEOUT','ios-direct-session','iPhone 直接读取并初始化模型超过 240 秒。',{details:`URL：${directUrl.href}\n大小：${readableBytes(probe.bytes)}\nWASM：${source.name}\nPWA：${profile.standalone?'是':'否'}`,remedy:'确认已部署 r6 Service Worker 并重新打开 PWA；关闭其他 Safari 标签页后重试。'})
+      );
+      return validateSessionMetadata(session);
+    }catch(error){
+      if(error instanceof VisionError)throw error;
+      const message=String(error?.message||error);
+      const memoryHint=/memory|allocation|out of bounds|abort|compile|wasm/i.test(message);
+      throw new VisionError(memoryHint?'IOS_WASM_OR_MEMORY_FAILED':'IOS_DIRECT_SESSION_FAILED','ios-direct-session','iPhone 已能访问模型 URL，但实际读取或 ONNX/WASM 初始化失败。',{details:`原始错误：${String(error?.stack||error)}\n模型：${directUrl.href}\n大小：${readableBytes(probe.bytes)}\nWASM 来源：${source.name}\nPWA：${profile.standalone?'是':'否'}`,remedy:memoryHint?'可能是 Safari/WASM 内存分配失败。确认使用 r6（模型不进入 Cache Storage），关闭其他标签页并重启 PWA。':'检查 Safari 网络拦截、WASM 文件加载与模型完整性；复制此诊断信息。',cause:error});
     }
   }
 
@@ -269,6 +311,11 @@
     if(sessionPromise)return sessionPromise;
     sessionPromise=(async()=>{
       const runtime=await ensureRuntime(onStatus);
+      if(deviceProfile().ios){
+        const session=await createIOSDirectSession(runtime,onStatus);
+        emit(onStatus,'ready','iPhone 模型初始化完成','Session 已保留在内存中，后续识别直接复用');
+        return session;
+      }
       const buffer=await fetchWithProgress(MODEL_URL,onProgress,onStatus);
       const session=await createSession(buffer,runtime,onStatus);
       emit(onStatus,'ready','模型初始化完成','准备执行本地视觉推理');
@@ -544,6 +591,7 @@
 
   function diagnostics(error=lastError){
     const e=error?normalizeError(error,lastStage):null;
+    const profile=deviceProfile();
     return {
       appVersion:VERSION,
       build:BUILD,
@@ -559,6 +607,10 @@
       runtimeVersion:window.ort?.env?.versions?.web||window.ort?.version||'unknown',
       runtimeSource:activeRuntime?.name||'none',
       wasmBase:activeRuntime?.base||'none',
+      modelLoadMode:profile.ios?'ios-direct-url-low-memory':'desktop-buffered-progress',
+      ios:profile.ios,
+      standalone:profile.standalone,
+      serviceWorkerControlled:Boolean(navigator.serviceWorker?.controller),
       online:navigator.onLine,
       crossOriginIsolated:Boolean(window.crossOriginIsolated),
       userAgent:navigator.userAgent
@@ -567,7 +619,7 @@
 
   function describeError(error=lastError){
     const d=diagnostics(error);
-    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
+    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`加载模式：${d.modelLoadMode}`,`Service Worker 控制：${d.serviceWorkerControlled?'是':'否'}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
   }
 
   window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,NAME_COLOR_THRESHOLDS,buildAutoName,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};

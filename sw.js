@@ -3,18 +3,17 @@
  * Goals:
  * 1. Never let an old cached index/app bundle hide a newly deployed release.
  * 2. Keep the app usable offline.
- * 3. Cache the large ONNX model only after it is requested successfully.
+ * 3. Never copy the large ONNX model into Cache Storage (iOS low-memory path).
  * 4. Activate the corrected worker immediately.
  */
 'use strict';
 
 const APP_VERSION = '2.1.2';
-const CACHE_REVISION = '2026-12-04-r5';
+const CACHE_REVISION = '2026-12-04-r6';
 const CACHE_PREFIX = 'yizhen-outfit-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-v${APP_VERSION}-${CACHE_REVISION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-v${APP_VERSION}-${CACHE_REVISION}`;
-const MODEL_CACHE = `${CACHE_PREFIX}model-v${APP_VERSION}`;
-const CURRENT_CACHES = new Set([SHELL_CACHE, RUNTIME_CACHE, MODEL_CACHE]);
+const CURRENT_CACHES = new Set([SHELL_CACHE, RUNTIME_CACHE]);
 const PROTOTYPE_FILES = [
   'blouse_cream.webp','boots_black.webp','cardigan_gray.webp','dress_black.webp','dress_flower.webp',
   'handbag_brown.webp','hat_beige.webp','hoodie_gray.webp','hoodie_red.webp','jacket_bomber.webp',
@@ -25,8 +24,8 @@ const PROTOTYPE_FILES = [
   'tshirt_black.webp','tshirt_white.webp'
 ];
 
-// Keep the install small and reliable. The 45+ MB ONNX model is deliberately
-// excluded and is cached only after the recognition code requests it.
+// Keep the install small and reliable. The large ONNX model is deliberately
+// excluded and is never copied into Cache Storage.
 const APP_SHELL = [
   './',
   './index.html',
@@ -84,24 +83,6 @@ async function networkFirst(request, cacheName, canonicalKey) {
   }
 }
 
-async function cacheFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const key = withoutSearch(request.url);
-  let cached = await cache.match(key) || await cache.match(request, { ignoreSearch: true });
-  // Reuse the model downloaded by the original v2.1.2 worker instead of
-  // forcing another 45+ MB transfer after this hotfix activates.
-  if (!cached && cacheName === MODEL_CACHE) {
-    const legacy = await caches.open('yizhen-models-v1');
-    cached = await legacy.match(key) || await legacy.match(request, { ignoreSearch: true });
-    if (cached) await cache.put(key, cached.clone());
-  }
-  if (cached) return cached;
-
-  const response = await fetch(request, { cache: 'no-store' });
-  await putIfSuccessful(cacheName, key, response);
-  return response;
-}
-
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(RUNTIME_CACHE);
   const key = withoutSearch(request.url);
@@ -143,7 +124,7 @@ self.addEventListener('activate', (event) => {
     if (hasCurrentIndex && hasCurrentBundle) {
       const names = await caches.keys();
       await Promise.all(names.map((name) => {
-        if ((name.startsWith(CACHE_PREFIX) && !CURRENT_CACHES.has(name)) || name.startsWith('yizhen-shell-')) {
+        if ((name.startsWith(CACHE_PREFIX) && !CURRENT_CACHES.has(name)) || name.startsWith('yizhen-shell-') || name === 'yizhen-models-v1') {
           return caches.delete(name);
         }
         return Promise.resolve(false);
@@ -166,8 +147,16 @@ self.addEventListener('fetch', (event) => {
   const scope = new URL(self.registration.scope);
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
 
-  // Do not cache partial model responses; a cached 206 response can corrupt a
-  // later ONNX load. Normal full-file model requests are cached after success.
+  const path = url.pathname.toLowerCase();
+  if (path.endsWith('/models/mobileclip2-s0/vision_model.onnx')) {
+    // Intentionally do not call respondWith(). The browser/ONNX Runtime reads
+    // the same-origin model directly from the network. This avoids response
+    // cloning, Cache Storage quota pressure, and a second 40+ MB resident copy
+    // in iPhone Safari/PWA.
+    return;
+  }
+
+  // Do not cache partial responses.
   if (request.headers.has('range')) {
     event.respondWith(fetch(request));
     return;
@@ -175,12 +164,6 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(request, SHELL_CACHE, withoutSearch(scopeUrl('./index.html'))));
-    return;
-  }
-
-  const path = url.pathname.toLowerCase();
-  if (path.endsWith('/models/mobileclip2-s0/vision_model.onnx')) {
-    event.respondWith(cacheFirst(request, MODEL_CACHE));
     return;
   }
 

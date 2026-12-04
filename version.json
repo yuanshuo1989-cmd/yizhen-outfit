@@ -1,11 +1,13 @@
 {
   "name": "Yizhen Daily Outfit PWA",
   "version": "2.1.2",
-  "cacheRevision": "2026-12-04-r5",
+  "cacheRevision": "2026-12-04-r6",
   "buildDate": "2026-12-04",
   "fixes": [
-    "automatic names use category followed by meaningful dominant color bias in parentheses",
-    "second color is included only when share, relative share, and combined-share thresholds are met",
-    "r4 category Top 3, color candidates, confidence diagnostics, subject color suppression, weather and data compatibility remain unchanged"
+    "iPhone Safari/PWA uses ONNX Runtime direct same-origin URL session creation without a page-owned 40MB ArrayBuffer",
+    "Service Worker never intercepts or copies vision_model.onnx into Cache Storage",
+    "activation removes obsolete model Cache Storage entries to release iOS quota and memory pressure",
+    "iPhone direct URL probe, network/model read, WASM initialization and timeout stages have distinct diagnostics",
+    "desktop buffered progress path and all r5 recognition, naming, weather and data behavior remain unchanged"
   ]
 }
