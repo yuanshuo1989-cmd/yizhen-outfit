@@ -9,7 +9,7 @@
 'use strict';
 
 const APP_VERSION = '2.1.2';
-const CACHE_REVISION = '2026-12-04-r8';
+const CACHE_REVISION = '2026-12-04-r9';
 const CACHE_PREFIX = 'yizhen-outfit-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-v${APP_VERSION}-${CACHE_REVISION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-v${APP_VERSION}-${CACHE_REVISION}`;

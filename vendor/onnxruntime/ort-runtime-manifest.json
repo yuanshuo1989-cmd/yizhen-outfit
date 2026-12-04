@@ -1,0 +1,23 @@
+{
+    "package":  "onnxruntime-web",
+    "version":  "1.20.1",
+    "sourceBase":  "https://registry.npmmirror.com/onnxruntime-web/1.20.1/files/dist/",
+    "downloadedAt":  "2026-12-04T05:43:27.7339326Z",
+    "files":  [
+                  {
+                      "name":  "ort.min.js",
+                      "bytes":  446284,
+                      "sha256":  "be6e560b64c03c99252eedc0e1989e9e51e44d9f191e7655c9bf011bf9f576c8"
+                  },
+                  {
+                      "name":  "ort-wasm-simd-threaded.mjs",
+                      "bytes":  24618,
+                      "sha256":  "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"
+                  },
+                  {
+                      "name":  "ort-wasm-simd-threaded.wasm",
+                      "bytes":  11246032,
+                      "sha256":  "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"
+                  }
+              ]
+}

@@ -1,16 +1,17 @@
-v2.1.2（2026-12-04-r8，不含模型）部署步骤
+v2.1.2（2026-12-04-r9，不含模型）部署步骤
 
 1. 先在当前 App 的“设置”中导出 JSON 备份。
 2. 解压 ZIP。
-3. 推荐先运行 .\下载ORT运行库.ps1，生成同源 ORT 1.20.1 JS/WASM。
+3. 必须运行 .\下载ORT运行库.ps1，生成同源 ORT 1.20.1 的 JS/MJS/WASM 三项资源。
 4. 你已把 vision_model.onnx 放在 GitHub，因此不要删除仓库中的：
    models\mobileclip2-s0\vision_model.onnx
 5. 把本 ZIP 解压目录中的全部程序文件和整个 ai-prototypes 文件夹复制到 GitHub Desktop Clone 的仓库根目录，覆盖同名文件。
-6. Commit message 填：Restore desktop ORT and fix iPhone model GET
+6. Commit message 填：Add missing ORT MJS sidecar
 7. Commit to main，然后 Push origin，等待 GitHub Pages 部署完成。
-8. 打开 你的Pages地址/version.json，确认 cacheRevision 为 2026-12-04-r8。
-9. 首页刷新一次，再关闭后重新打开一次；iPhone Safari 也执行一次，然后再启动主屏幕 PWA。
-10. 在“设置”中点模型“检查”；在“收录”中测试照片识别。
-11. 首页分别测试“使用当前位置”和手动输入城市查询天气。
+8. 打开 你的Pages地址/version.json，确认 cacheRevision 为 2026-12-04-r9。
+9. 运行 .\验证ORT部署.ps1 -BaseUrl "你的Pages地址"，确认三行全部 PASS。
+10. 首页刷新一次，再关闭后重新打开一次；iPhone Safari 也执行一次，然后再启动主屏幕 PWA。
+11. 在“设置”中点模型“检查”；在“收录”中测试照片识别。
+12. 首页分别测试“使用当前位置”和手动输入城市查询天气。
 
 注意：上传时不要把最外层文件夹再套一层；仓库根目录应直接看到 index.html。不要清除 Safari 网站数据。

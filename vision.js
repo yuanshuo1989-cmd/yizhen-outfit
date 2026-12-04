@@ -2,7 +2,7 @@
   'use strict';
 
   const VERSION='2.1.2';
-  const BUILD='2026-12-04-r8';
+  const BUILD='2026-12-04-r9';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
@@ -16,6 +16,13 @@
   const IOS_FALLBACK_MAX_BYTES=64*1024*1024;
   const RUNTIME_VERSION='1.20.1';
   const RUNTIME_WASM_FILE='ort-wasm-simd-threaded.wasm';
+  const RUNTIME_MJS_FILE='ort-wasm-simd-threaded.mjs';
+  const RUNTIME_JS_FILE='ort.min.js';
+  const RUNTIME_ASSETS=[
+    {name:RUNTIME_JS_FILE,kind:'javascript',minimum:50000},
+    {name:RUNTIME_MJS_FILE,kind:'javascript',minimum:10000},
+    {name:RUNTIME_WASM_FILE,kind:'wasm',minimum:5000000}
+  ];
   const RUNTIME_SOURCES=[
     {name:'PWA同源运行库',base:new URL('./vendor/onnxruntime/',document.baseURI).href,local:true},
     {name:'npmmirror',base:`https://registry.npmmirror.com/onnxruntime-web/${RUNTIME_VERSION}/files/dist/`},
@@ -123,6 +130,50 @@
     return [`HTTP ${facts.status} ${facts.statusText}`.trim(),`type=${facts.type}`,`Content-Type=${facts.contentType||'未提供'}`,`Content-Length=${facts.contentLength||'未提供'}`,`Content-Range=${facts.contentRange||'未提供'}`,`Accept-Ranges=${facts.acceptRanges||'未提供'}`,`Content-Encoding=${facts.contentEncoding||'未提供'}`,`redirected=${facts.redirected}`,facts.url&&`最终URL=${facts.url}`].filter(Boolean).join('\n');
   }
 
+  async function probeRuntimeAsset(base,asset,{strictMime=false}={}){
+    const url=new URL(asset.name,base).href,controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),TIMEOUTS.runtimeSource);
+    let response=null;
+    try{
+      response=await fetch(url,{method:'GET',cache:'no-store',credentials:new URL(url).origin===new URL(document.baseURI).origin?'same-origin':'omit',redirect:'follow',signal:controller.signal,headers:{Range:'bytes=0-2047'}});
+      const facts=responseFacts(response),type=(facts.contentType||'').toLowerCase();
+      if(!response.ok&&response.status!==206)throw new VisionError('RUNTIME_ASSET_HTTP_ERROR','runtime-assets',`${asset.name} 返回 HTTP ${response.status}。`,{details:formatResponseFacts(facts)});
+      const rangeTotal=Number((facts.contentRange.match(/\/(\d+)$/)||[])[1]||0),reported=rangeTotal||Number(facts.contentLength||0);
+      if(reported>0&&reported<asset.minimum)throw new VisionError('RUNTIME_ASSET_SIZE_ERROR','runtime-assets',`${asset.name} 明显过小：${readableBytes(reported)}。`,{details:formatResponseFacts(facts),remedy:`需要同一 ORT ${RUNTIME_VERSION} dist 的完整文件。`});
+      if(/text\/html/i.test(type))throw new VisionError('RUNTIME_ASSET_RETURNED_HTML','runtime-assets',`${asset.name} 返回了 HTML，而不是运行库文件。`,{details:formatResponseFacts(facts)});
+      if(strictMime&&asset.kind==='javascript'&&!/(javascript|ecmascript)/i.test(type))throw new VisionError('RUNTIME_ASSET_MIME_ERROR','runtime-assets',`${asset.name} 的 MIME 不是 JavaScript。`,{details:formatResponseFacts(facts),remedy:'GitHub Pages 必须以 text/javascript 或 application/javascript 提供 .mjs。'});
+      if(strictMime&&asset.kind==='wasm'&&!/application\/wasm/i.test(type))throw new VisionError('RUNTIME_ASSET_MIME_ERROR','runtime-assets',`${asset.name} 的 MIME 不是 application/wasm。`,{details:formatResponseFacts(facts)});
+      const reader=response.body?.getReader?.();let first=new Uint8Array();
+      if(reader){const item=await reader.read();first=item.value||first;await reader.cancel().catch(()=>{});}else{first=new Uint8Array(await response.arrayBuffer());}
+      if(asset.kind==='wasm'&&(first.length<4||first[0]!==0||first[1]!==97||first[2]!==115||first[3]!==109))throw new VisionError('RUNTIME_ASSET_CONTENT_ERROR','runtime-assets',`${asset.name} 没有 WASM 魔数。`,{details:formatResponseFacts(facts)});
+      const text=asset.kind==='javascript'?new TextDecoder().decode(first):'';
+      if(asset.kind==='javascript'&&/^\s*</.test(text))throw new VisionError('RUNTIME_ASSET_CONTENT_ERROR','runtime-assets',`${asset.name} 内容看起来是 HTML。`,{details:formatResponseFacts(facts)});
+      return {ok:true,name:asset.name,url,facts};
+    }catch(error){
+      if(error instanceof VisionError)throw error;
+      const facts=response?formatResponseFacts(responseFacts(response)):'未收到 HTTP Response';
+      throw new VisionError('RUNTIME_ASSET_FETCH_FAILED','runtime-assets',`${asset.name} 无法读取。`,{details:`${facts}\n原始异常：${String(error?.stack||error)}`,remedy:'确保 ort.min.js、ort-wasm-simd-threaded.mjs、ort-wasm-simd-threaded.wasm 三项同源且均为1.20.1。',cause:error});
+    }finally{clearTimeout(timer);}
+  }
+
+  async function checkRuntimeAssets(base=new URL('./vendor/onnxruntime/',document.baseURI).href,{strictMime=true}={}){
+    const assets=[];
+    try{
+      for(const asset of RUNTIME_ASSETS)assets.push(await probeRuntimeAsset(base,asset,{strictMime}));
+      const manifestUrl=new URL('ort-runtime-manifest.json',base).href,manifestResponse=await fetch(manifestUrl,{cache:'no-store',credentials:'same-origin'});
+      if(!manifestResponse.ok)throw new VisionError('RUNTIME_MANIFEST_MISSING','runtime-assets',`ORT 匹配清单返回 HTTP ${manifestResponse.status}。`,{details:formatResponseFacts(responseFacts(manifestResponse)),remedy:'重新运行下载ORT运行库.ps1，并把 ort-runtime-manifest.json 一起上传。'});
+      const manifestType=manifestResponse.headers.get('content-type')||'';
+      if(/text\/html/i.test(manifestType))throw new VisionError('RUNTIME_MANIFEST_INVALID','runtime-assets','ORT 匹配清单返回了 HTML。',{details:formatResponseFacts(responseFacts(manifestResponse))});
+      const manifest=await manifestResponse.json();
+      const names=Array.isArray(manifest.files)?manifest.files.map(item=>item.name):[];
+      if(manifest.package!=='onnxruntime-web'||manifest.version!==RUNTIME_VERSION||!RUNTIME_ASSETS.every(asset=>names.includes(asset.name)))throw new VisionError('RUNTIME_MANIFEST_MISMATCH','runtime-assets','ORT 三项资源清单版本或文件集合不匹配。',{details:JSON.stringify(manifest,null,2),remedy:`三项文件必须来自同一 onnxruntime-web ${RUNTIME_VERSION} dist。`});
+      return {ok:true,version:RUNTIME_VERSION,base,assets,manifest,message:`ORT ${RUNTIME_VERSION} 三项同源资源可访问且清单匹配`};
+    }catch(error){
+      const normalized=normalizeError(error,'runtime-assets');
+      return {ok:false,version:RUNTIME_VERSION,base,assets,error:normalized,message:normalized.message,diagnostic:describeError(normalized)};
+    }
+  }
+
   function prefixText(buffer){
     try{return new TextDecoder('utf-8',{fatal:false}).decode(new Uint8Array(buffer,0,Math.min(buffer.byteLength,512)));}
     catch{return '';}
@@ -166,7 +217,7 @@
   function loadRuntimeScript(source){
     return new Promise((resolve,reject)=>{
       const script=document.createElement('script');
-      const url=`${source.base}ort.min.js`;
+      const url=`${source.base}${RUNTIME_JS_FILE}`;
       let settled=false;
       const done=(error)=>{
         if(settled)return;
@@ -184,7 +235,7 @@
         if(!window.ort){done(new VisionError('RUNTIME_GLOBAL_MISSING','runtime-script',`${source.name} 脚本已加载，但没有提供 window.ort。`,{details:url}));return;}
         const loaded=String(window.ort?.env?.versions?.web||window.ort?.version||'');
         if(loaded&&!loaded.startsWith(RUNTIME_VERSION)){
-          const error=new VisionError('RUNTIME_VERSION_MISMATCH','runtime-script',`ORT JS 版本与配置不一致：需要 ${RUNTIME_VERSION}，实际 ${loaded}。`,{details:`JS：${url}\nWASM：${source.base}${RUNTIME_WASM_FILE}`,remedy:'必须让 ort.min.js 与 WASM 文件来自同一个 1.20.1 dist 目录。'});
+          const error=new VisionError('RUNTIME_VERSION_MISMATCH','runtime-script',`ORT JS 版本与配置不一致：需要 ${RUNTIME_VERSION}，实际 ${loaded}。`,{details:`JS：${url}\nMJS：${source.base}${RUNTIME_MJS_FILE}\nWASM：${source.base}${RUNTIME_WASM_FILE}`,remedy:'必须让 ort.min.js、ort-wasm-simd-threaded.mjs 与 wasm 来自同一个 1.20.1 dist 目录。'});
           try{delete window.ort;}catch{window.ort=undefined;}
           done(error);return;
         }
@@ -206,12 +257,17 @@
       for(const source of RUNTIME_SOURCES){
         emit(onStatus,'runtime-script','正在加载识图运行时…',`尝试 ${source.name}`);
         try{
+          if(source.local){
+            emit(onStatus,'runtime-assets','正在检查同源 ORT 三项资源…',`${RUNTIME_JS_FILE} / ${RUNTIME_MJS_FILE} / ${RUNTIME_WASM_FILE}`);
+            const triplet=await checkRuntimeAssets(source.base,{strictMime:true});
+            if(!triplet.ok)throw triplet.error;
+          }
           await loadRuntimeScript(source);
           activeRuntime=source;
           return {ort:window.ort,source};
         }catch(error){failures.push(describeError(error));}
       }
-      throw new VisionError('RUNTIME_ALL_SOURCES_FAILED','runtime-script','ONNX Runtime 的同源及外部来源均加载失败。',{details:failures.join('\n---\n'),remedy:'优先上传 vendor/onnxruntime 中与 ORT 1.20.1 匹配的 JS/WASM；否则检查外部网络。'});
+      throw new VisionError('RUNTIME_ALL_SOURCES_FAILED','runtime-script','ONNX Runtime 的同源及外部来源均加载失败。',{details:failures.join('\n---\n'),remedy:'优先上传 vendor/onnxruntime 中与 ORT 1.20.1 匹配的 JS/MJS/WASM 三项资源；否则检查外部网络。'});
     })().catch(error=>{runtimePromise=null;throw error;});
     return runtimePromise;
   }
@@ -717,6 +773,7 @@
       runtimeSource:activeRuntime?.name||'none',
       wasmBase:activeRuntime?.base||'none',
       runtimeJsUrl:activeRuntime?`${activeRuntime.base}ort.min.js`:'none',
+      runtimeMjsUrl:activeRuntime?new URL(RUNTIME_MJS_FILE,activeRuntime.base).href:'none',
       runtimeWasmUrl:activeRuntime?new URL(RUNTIME_WASM_FILE,activeRuntime.base).href:'none',
       wasmNumThreads:window.ort?.env?.wasm?.numThreads??'unknown',
       wasmSimd:window.ort?.env?.wasm?.simd??'unknown',
@@ -733,8 +790,8 @@
 
   function describeError(error=lastError){
     const d=diagnostics(error);
-    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`加载模式：${d.modelLoadMode}`,`Service Worker 控制：${d.serviceWorkerControlled?'是':'否'}`,`ORT JS：${d.runtimeJsUrl}`,`ORT WASM：${d.runtimeWasmUrl}`,`WASM 配置：threads=${d.wasmNumThreads}, simd=${d.wasmSimd}, proxy=${d.wasmProxy}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource} / ${d.runtimeVersion}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
+    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`加载模式：${d.modelLoadMode}`,`Service Worker 控制：${d.serviceWorkerControlled?'是':'否'}`,`ORT JS：${d.runtimeJsUrl}`,`ORT MJS：${d.runtimeMjsUrl}`,`ORT WASM：${d.runtimeWasmUrl}`,`WASM 配置：threads=${d.wasmNumThreads}, simd=${d.wasmSimd}, proxy=${d.wasmProxy}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource} / ${d.runtimeVersion}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
   }
 
-  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,NAME_COLOR_THRESHOLDS,buildAutoName,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
+  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,NAME_COLOR_THRESHOLDS,buildAutoName,checkModel,checkRuntimeAssets,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
 })();

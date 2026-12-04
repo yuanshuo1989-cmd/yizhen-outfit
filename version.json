@@ -1,13 +1,14 @@
 {
   "name": "Yizhen Daily Outfit PWA",
   "version": "2.1.2",
-  "cacheRevision": "2026-12-04-r8",
+  "cacheRevision": "2026-12-04-r9",
   "buildDate": "2026-12-04",
   "fixes": [
-    "desktop restores the r5 ORT 1.20.1 wasmPaths string-prefix configuration and optimized buffered model path",
-    "iPhone SIMD setting now matches the only ORT 1.20.1 published wasm build while remaining single-threaded with proxy disabled",
-    "iPhone performs a real GET Range probe and reports HTTP status, Content-Type, Content-Length, Content-Range and raw errors",
-    "model body failures use MODEL_FETCH_FAILED and post-download ONNX/WASM failures use WASM_RUNTIME_FAILED",
-    "Service Worker continues to bypass model and ORT runtime assets"
+    "adds the required ORT 1.20.1 ort-wasm-simd-threaded.mjs dynamic-import sidecar",
+    "atomic downloader prepares JS, MJS and WASM from one source/version and writes hashes to a manifest",
+    "same-origin runtime preflight verifies all three assets, size, content signatures and JavaScript/WASM MIME before loading",
+    "Settings check reports HTTP status and MIME for all three runtime assets",
+    "Service Worker continues to bypass vendor runtime files so 404 or MIME fixes are never hidden by cache",
+    "model and inference algorithms remain unchanged from r8"
   ]
 }
