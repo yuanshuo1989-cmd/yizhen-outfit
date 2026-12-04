@@ -1,13 +1,13 @@
-v2.1.2（2026-12-04-r4，不含模型）部署步骤
+v2.1.2（2026-12-04-r5，不含模型）部署步骤
 
 1. 先在当前 App 的“设置”中导出 JSON 备份。
 2. 解压 ZIP。
 3. 你已把 vision_model.onnx 放在 GitHub，因此不要删除仓库中的：
    models\mobileclip2-s0\vision_model.onnx
 4. 把本 ZIP 解压目录中的全部程序文件和整个 ai-prototypes 文件夹复制到 GitHub Desktop Clone 的仓库根目录，覆盖同名文件。
-5. Commit message 填：Add recognition confidence and subject color analysis
+5. Commit message 填：Refine automatic color-bias naming
 6. Commit to main，然后 Push origin，等待 GitHub Pages 部署完成。
-7. 打开 你的Pages地址/version.json，确认 cacheRevision 为 2026-12-04-r4。
+7. 打开 你的Pages地址/version.json，确认 cacheRevision 为 2026-12-04-r5。
 8. 首页刷新一次，再关闭后重新打开一次；iPhone Safari 也执行一次，然后再启动主屏幕 PWA。
 9. 在“设置”中点模型“检查”；在“收录”中测试照片识别。
 10. 首页分别测试“使用当前位置”和手动输入城市查询天气。

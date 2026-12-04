@@ -2,7 +2,7 @@
   'use strict';
 
   const VERSION='2.1.2';
-  const BUILD='2026-12-04-r4';
+  const BUILD='2026-12-04-r5';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
@@ -476,7 +476,28 @@
     const avg=sat/(n||1);return avg<.18?'简约':avg>.58?'休闲':'通勤';
   }
 
-  function colorForName(color){return color==='米白'?'米白色':color;}
+  const NAME_COLOR_THRESHOLDS={primaryShare:.30,secondShare:.22,secondToFirst:.42,combinedShare:.72};
+  function colorStem(name=''){return String(name).replace(/色$/,'');}
+  function buildAutoName(category,colorCandidates=[]){
+    const valid=String(category||'').trim();
+    if(!valid)return '';
+    const candidates=colorCandidates
+      .filter(item=>item&&item.name&&item.name!=='多色'&&Number.isFinite(Number(item.share)))
+      .sort((a,b)=>Number(b.share)-Number(a.share));
+    const first=candidates[0];
+    if(!first||Number(first.share)<NAME_COLOR_THRESHOLDS.primaryShare)return valid;
+    const selected=[first];
+    const second=candidates.find(item=>item.name!==first.name);
+    if(second){
+      const firstShare=Number(first.share),secondShare=Number(second.share);
+      const meaningfulSecond=secondShare>=NAME_COLOR_THRESHOLDS.secondShare&&
+        secondShare/Math.max(firstShare,.001)>=NAME_COLOR_THRESHOLDS.secondToFirst&&
+        firstShare+secondShare>=NAME_COLOR_THRESHOLDS.combinedShare;
+      if(meaningfulSecond)selected.push(second);
+    }
+    const bias=selected.map(item=>colorStem(item.name)).filter(Boolean).join('/');
+    return bias?`${valid}（偏${bias}色）`:valid;
+  }
 
   async function recognize(source,{filename='',onProgress,onStatus}={}){
     try{
@@ -496,7 +517,7 @@
       const bestType=classified.types.find(row=>row.prototype.category===best.label)||classified.types[0];
       const prototype=bestType?.prototype||PROTOTYPES.find(item=>item.category===best.label)||{};
       const category=best.label;
-      const name=`${colorForName(color.name)}${category}`.slice(0,40);
+      const name=buildAutoName(category,color.candidates).slice(0,40);
       lastError=null;
       return {
         name,color:color.name,rgb:color.rgb,category,style:prototype.style||visualStyleValue,
@@ -549,5 +570,5 @@
     return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
   }
 
-  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
+  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,NAME_COLOR_THRESHOLDS,buildAutoName,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
 })();

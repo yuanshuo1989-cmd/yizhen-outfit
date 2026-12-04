@@ -1,13 +1,11 @@
 {
   "name": "Yizhen Daily Outfit PWA",
   "version": "2.1.2",
-  "cacheRevision": "2026-12-04-r4",
+  "cacheRevision": "2026-12-04-r5",
   "buildDate": "2026-12-04",
   "fixes": [
-    "restored 32 local MobileCLIP2-S0 clothing reference images and similarity classification",
-    "category Top 3 and reference confidence with explicit low-confidence labeling",
-    "central-subject Lab color clustering with border-background suppression and color shares",
-    "automatic naming is strictly color plus category",
-    "bounded model/runtime errors and restored weather from r3"
+    "automatic names use category followed by meaningful dominant color bias in parentheses",
+    "second color is included only when share, relative share, and combined-share thresholds are met",
+    "r4 category Top 3, color candidates, confidence diagnostics, subject color suppression, weather and data compatibility remain unchanged"
   ]
 }
