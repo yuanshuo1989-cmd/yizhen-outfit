@@ -1,57 +1,248 @@
 (()=>{
   'use strict';
+
   const VERSION='2.1.2';
+  const BUILD='2026-12-04-r3';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
-  const MEAN=[0.48145466,0.4578275,0.40821073];
-  const STD=[0.26862954,0.26130258,0.27577711];
-  let sessionPromise=null;
+  // This specific export declares mean=[0,0,0] and std=[1,1,1].
+  const MEAN=[0,0,0];
+  const STD=[1,1,1];
+  const MODEL_MIN_BYTES=30*1024*1024;
+  const MODEL_MAX_BYTES=160*1024*1024;
+  const EXPECTED_SHA256='13d20ebfa8a8f63890eb2727fe4dc63009ff970f43e0f7d9d2ed999659f70c8a';
+  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,inference:60000,modelCheck:15000};
+  const RUNTIME_VERSION='1.20.1';
+  const RUNTIME_SOURCES=[
+    {name:'npmmirror',base:`https://registry.npmmirror.com/onnxruntime-web/${RUNTIME_VERSION}/files/dist/`},
+    {name:'jsDelivr',base:`https://cdn.jsdelivr.net/npm/onnxruntime-web@${RUNTIME_VERSION}/dist/`},
+    {name:'unpkg',base:`https://unpkg.com/onnxruntime-web@${RUNTIME_VERSION}/dist/`}
+  ];
 
-  function modelHint(){return '请把 vision_model.onnx 放到 models/mobileclip2-s0/ 后重新上传全部文件。';}
+  let sessionPromise=null;
+  let runtimePromise=null;
+  let activeRuntime=null;
+  let lastStage='idle';
+  let lastError=null;
+
+  class VisionError extends Error{
+    constructor(code,stage,message,{details='',remedy='',cause=null}={}){
+      super(message);
+      this.name='VisionError';
+      this.code=code;
+      this.stage=stage;
+      this.details=details;
+      this.remedy=remedy;
+      this.cause=cause;
+    }
+  }
+
+  function emit(onStatus,stage,message,detail=''){
+    lastStage=stage;
+    onStatus?.({stage,message,detail});
+  }
+
+  function modelHint(){return '确认 GitHub Pages 地址中的 models/mobileclip2-s0/vision_model.onnx 是约 45.6 MB 的二进制文件，而不是 Git LFS 指针或 HTML 页面。';}
+
+  function raceTimeout(promise,ms,errorFactory){
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(errorFactory()),ms);})
+    ]).finally(()=>clearTimeout(timer));
+  }
+
+  function readableBytes(bytes){
+    if(!Number.isFinite(bytes)||bytes<=0)return '未知大小';
+    return `${(bytes/1024/1024).toFixed(1)} MB`;
+  }
+
+  function prefixText(buffer){
+    try{return new TextDecoder('utf-8',{fatal:false}).decode(new Uint8Array(buffer,0,Math.min(buffer.byteLength,512)));}
+    catch{return '';}
+  }
+
+  function validateModelBuffer(buffer,contentType=''){
+    const size=buffer.byteLength;
+    const prefix=prefixText(buffer).trim();
+    if(prefix.startsWith('version https://git-lfs.github.com/spec/v1')){
+      throw new VisionError('MODEL_LFS_POINTER','model-validate','服务器返回的是 Git LFS 指针，不是真实 ONNX 模型。',{details:`收到 ${size} 字节；${prefix.slice(0,180)}`,remedy:'GitHub Pages 不能把 LFS 指针当作模型运行。请确保 Pages 发布目录内是实际的 45.6 MB vision_model.onnx。'});
+    }
+    if(/^<!doctype html|^<html|<title>.*(?:404|not found)/i.test(prefix)||/text\/html/i.test(contentType)){
+      throw new VisionError('MODEL_RETURNED_HTML','model-validate','模型地址返回了 HTML 页面。',{details:`Content-Type: ${contentType||'未提供'}；开头：${prefix.slice(0,140)}`,remedy:'直接在浏览器打开模型 URL，确认不是 404、登录页或 GitHub 错误页。'});
+    }
+    if(size<MODEL_MIN_BYTES){
+      throw new VisionError('MODEL_TOO_SMALL','model-validate','模型文件大小不正确。',{details:`实际 ${readableBytes(size)}，预期约 45.6 MB；Content-Type: ${contentType||'未提供'}`,remedy:modelHint()});
+    }
+    if(size>MODEL_MAX_BYTES){
+      throw new VisionError('MODEL_TOO_LARGE','model-validate','模型文件大小异常。',{details:`实际 ${readableBytes(size)}`,remedy:'请确认使用的是 MobileCLIP2-S0 的 vision_model.onnx，而不是 text_model.onnx。'});
+    }
+  }
 
   async function checkModel(){
     const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort('model-check-timeout'),TIMEOUTS.modelCheck);
     try{
-      const res=await fetch(MODEL_URL,{method:'HEAD',cache:'no-store',signal:controller.signal});
-      if(!res.ok) return {ok:false,status:res.status,url:MODEL_URL,message:modelHint()};
-      const bytes=Number(res.headers.get('content-length')||0);
-      return {ok:true,status:res.status,bytes,url:MODEL_URL,message:bytes?`模型可访问（${(bytes/1024/1024).toFixed(1)} MB）`:'模型可访问'};
-    }catch(err){
-      return {ok:false,status:0,url:MODEL_URL,message:`模型不可访问。${modelHint()}`,error:String(err)};
-    }finally{controller.abort();}
+      let res=await fetch(MODEL_URL,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal:controller.signal});
+      if(!res.ok)throw new VisionError('MODEL_HTTP_ERROR','model-check',`模型地址返回 HTTP ${res.status}。`,{details:MODEL_URL,remedy:modelHint()});
+      let bytes=Number(res.headers.get('content-length')||0);
+      const type=res.headers.get('content-type')||'';
+      if(bytes>0&&bytes<MODEL_MIN_BYTES){
+        throw new VisionError('MODEL_TOO_SMALL','model-check','模型地址存在，但文件明显过小。',{details:`HEAD: ${readableBytes(bytes)}；Content-Type: ${type||'未提供'}`,remedy:modelHint()});
+      }
+      return {ok:true,status:res.status,bytes,url:MODEL_URL,contentType:type,message:bytes?`模型可访问（${readableBytes(bytes)}）`:'模型地址可访问；服务器未返回文件大小'};
+    }catch(error){
+      const err=normalizeError(error,'model-check');
+      return {ok:false,status:error?.status||0,url:MODEL_URL,message:err.message,error:err,diagnostic:describeError(err)};
+    }finally{clearTimeout(timer);controller.abort();}
   }
 
-  async function fetchWithProgress(url,onProgress){
-    const res=await fetch(url,{cache:'default'});
-    if(!res.ok){
-      const err=new Error(`MODEL_NOT_FOUND:${res.status}`);err.status=res.status;throw err;
-    }
-    const total=Number(res.headers.get('content-length')||0);
-    if(!res.body||!res.body.getReader){
-      const b=await res.arrayBuffer();onProgress?.(b.byteLength,b.byteLength);return b;
-    }
-    const reader=res.body.getReader(),chunks=[];let received=0;
-    while(true){
-      const {done,value}=await reader.read();if(done)break;
-      chunks.push(value);received+=value.byteLength;onProgress?.(received,total);
-    }
-    const all=new Uint8Array(received);let offset=0;
-    for(const chunk of chunks){all.set(chunk,offset);offset+=chunk.byteLength;}
-    return all.buffer;
+  function loadRuntimeScript(source){
+    return new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      const url=`${source.base}ort.min.js`;
+      let settled=false;
+      const done=(error)=>{
+        if(settled)return;
+        settled=true;
+        clearTimeout(timer);
+        script.onload=null;
+        script.onerror=null;
+        if(error){script.remove();reject(error);}else resolve();
+      };
+      const timer=setTimeout(()=>done(new VisionError('RUNTIME_SCRIPT_TIMEOUT','runtime-script',`ONNX Runtime 脚本 ${source.name} 15 秒内未响应。`,{details:url,remedy:'检查当前网络是否能访问该 CDN；应用会自动尝试下一个来源。'})),TIMEOUTS.runtimeSource);
+      script.async=true;
+      script.crossOrigin='anonymous';
+      script.src=url;
+      script.onload=()=>window.ort?done():done(new VisionError('RUNTIME_GLOBAL_MISSING','runtime-script',`${source.name} 脚本已加载，但没有提供 window.ort。`,{details:url}));
+      script.onerror=()=>done(new VisionError('RUNTIME_SCRIPT_FAILED','runtime-script',`无法加载 ONNX Runtime（${source.name}）。`,{details:url,remedy:'应用会自动尝试下一个来源。'}));
+      document.head.appendChild(script);
+    });
   }
 
-  async function loadModel(onProgress){
+  async function ensureRuntime(onStatus){
+    if(window.ort){
+      if(!activeRuntime)activeRuntime={name:'已缓存运行时',base:RUNTIME_SOURCES[1].base};
+      return {ort:window.ort,source:activeRuntime};
+    }
+    if(runtimePromise)return runtimePromise;
+    runtimePromise=(async()=>{
+      const failures=[];
+      for(const source of RUNTIME_SOURCES){
+        emit(onStatus,'runtime-script','正在加载识图运行时…',`尝试 ${source.name}`);
+        try{
+          await loadRuntimeScript(source);
+          activeRuntime=source;
+          return {ort:window.ort,source};
+        }catch(error){failures.push(describeError(error));}
+      }
+      throw new VisionError('RUNTIME_ALL_SOURCES_FAILED','runtime-script','ONNX Runtime 的三个来源均加载失败。',{details:failures.join('\n---\n'),remedy:'这不是模型文件错误。请检查网络、内容拦截器或企业网络策略，然后重试。'});
+    })().catch(error=>{runtimePromise=null;throw error;});
+    return runtimePromise;
+  }
+
+  async function fetchWithProgress(url,onProgress,onStatus){
+    const controller=new AbortController();
+    let abortCode='MODEL_TOTAL_TIMEOUT';
+    let abortMessage='模型下载超过 180 秒。';
+    let stallTimer;
+    const totalTimer=setTimeout(()=>{abortCode='MODEL_TOTAL_TIMEOUT';abortMessage='模型下载超过 180 秒。';controller.abort();},TIMEOUTS.modelTotal);
+    const responseTimer=setTimeout(()=>{abortCode='MODEL_RESPONSE_TIMEOUT';abortMessage='模型服务器 25 秒内没有返回响应头。';controller.abort();},TIMEOUTS.modelResponse);
+    const resetStall=()=>{
+      clearTimeout(stallTimer);
+      stallTimer=setTimeout(()=>{abortCode='MODEL_DOWNLOAD_STALLED';abortMessage='模型下载连续 30 秒没有收到新数据。';controller.abort();},TIMEOUTS.modelStall);
+    };
+    try{
+      emit(onStatus,'model-fetch','正在从本站加载模型…',MODEL_URL);
+      const res=await fetch(url,{cache:'no-store',credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/octet-stream'}});
+      clearTimeout(responseTimer);
+      if(!res.ok){
+        const err=new VisionError('MODEL_HTTP_ERROR','model-fetch',`模型请求失败：HTTP ${res.status} ${res.statusText||''}`.trim(),{details:MODEL_URL,remedy:modelHint()});
+        err.status=res.status;
+        throw err;
+      }
+      const type=res.headers.get('content-type')||'';
+      const total=Number(res.headers.get('content-length')||0);
+      if(total>0&&total<MODEL_MIN_BYTES){
+        const short=await res.arrayBuffer();
+        validateModelBuffer(short,type);
+      }
+      if(!res.body||!res.body.getReader){
+        const buffer=await raceTimeout(res.arrayBuffer(),TIMEOUTS.modelTotal,()=>new VisionError('MODEL_TOTAL_TIMEOUT','model-fetch','读取模型文件超过 180 秒。',{details:MODEL_URL,remedy:'检查 GitHub Pages 模型 URL 的下载速度后重试。'}));
+        onProgress?.(buffer.byteLength,total||buffer.byteLength);
+        validateModelBuffer(buffer,type);
+        return buffer;
+      }
+      const reader=res.body.getReader();
+      const chunks=[];
+      let received=0;
+      resetStall();
+      while(true){
+        const {done,value}=await reader.read();
+        if(done)break;
+        if(value?.byteLength){
+          chunks.push(value);
+          received+=value.byteLength;
+          onProgress?.(received,total);
+          resetStall();
+        }
+      }
+      clearTimeout(stallTimer);
+      const all=new Uint8Array(received);
+      let offset=0;
+      for(const chunk of chunks){all.set(chunk,offset);offset+=chunk.byteLength;}
+      validateModelBuffer(all.buffer,type);
+      return all.buffer;
+    }catch(error){
+      if(error?.name==='AbortError'){
+        throw new VisionError(abortCode,'model-fetch',abortMessage,{details:MODEL_URL,remedy:'先在浏览器直接打开模型 URL，确认能够完整下载约 45.6 MB；然后回到应用重试。',cause:error});
+      }
+      throw normalizeError(error,'model-fetch');
+    }finally{
+      clearTimeout(totalTimer);
+      clearTimeout(responseTimer);
+      clearTimeout(stallTimer);
+    }
+  }
+
+  async function createSession(buffer,runtime,onStatus){
+    const {ort,source}=runtime;
+    ort.env.wasm.numThreads=1;
+    ort.env.wasm.simd=true;
+    ort.env.wasm.proxy=false;
+    ort.env.wasm.wasmPaths=source.base;
+    emit(onStatus,'session-create','正在初始化本地推理引擎…',`WASM 来源：${source.name}`);
+    try{
+      const session=await raceTimeout(
+        ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all'}),
+        TIMEOUTS.session,
+        ()=>new VisionError('SESSION_INIT_TIMEOUT','session-create','ONNX 模型初始化超过 90 秒。',{details:`运行时：${source.name}；WASM：${source.base}`,remedy:'通常表示 WASM 文件被拦截、设备内存不足或模型不兼容。请复制下方诊断信息。'})
+      );
+      if(!session?.inputNames?.length||!session?.outputNames?.length){
+        throw new VisionError('SESSION_METADATA_INVALID','session-create','模型已打开，但没有可用的输入或输出。',{details:`inputs=${JSON.stringify(session?.inputNames)} outputs=${JSON.stringify(session?.outputNames)}`,remedy:'请确认模型 SHA-256 与说明中的值一致。'});
+      }
+      return session;
+    }catch(error){
+      if(error instanceof VisionError)throw error;
+      throw new VisionError('SESSION_INIT_FAILED','session-create','ONNX Runtime 无法初始化该模型。',{details:String(error?.stack||error),remedy:'检查模型是否完整、WASM 来源是否可访问，以及 Safari 是否有足够可用内存。',cause:error});
+    }
+  }
+
+  async function loadModel(onProgress,onStatus){
     if(sessionPromise)return sessionPromise;
     sessionPromise=(async()=>{
-      if(!window.ort)throw new Error('RUNTIME_UNAVAILABLE:ONNX Runtime Web 未能加载，请确认网络可以访问 jsDelivr 后刷新。');
-      ort.env.wasm.numThreads=1;
-      ort.env.wasm.simd=true;
-      ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
-      const buffer=await fetchWithProgress(MODEL_URL,onProgress);
-      if(buffer.byteLength<10*1024*1024)throw new Error('MODEL_INVALID:模型文件过小，请确认放入的是 MobileCLIP2-S0 vision_model.onnx。');
-      return ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all'});
-    })().catch(err=>{sessionPromise=null;throw err;});
+      const runtime=await ensureRuntime(onStatus);
+      const buffer=await fetchWithProgress(MODEL_URL,onProgress,onStatus);
+      const session=await createSession(buffer,runtime,onStatus);
+      emit(onStatus,'ready','模型初始化完成','准备执行本地视觉推理');
+      return session;
+    })().catch(error=>{
+      sessionPromise=null;
+      const normalized=normalizeError(error,lastStage);
+      lastError=normalized;
+      throw normalized;
+    });
     return sessionPromise;
   }
 
@@ -60,6 +251,7 @@
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const sw=source.naturalWidth||source.videoWidth||source.width;
     const sh=source.naturalHeight||source.videoHeight||source.height;
+    if(!sw||!sh)throw new VisionError('IMAGE_DIMENSIONS_INVALID','preprocess','无法读取照片尺寸。',{remedy:'请换一张 JPG、PNG 或 HEIC 照片重试。'});
     const scale=Math.max(size/sw,size/sh),w=sw*scale,h=sh*scale;
     ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size);ctx.drawImage(source,(size-w)/2,(size-h)/2,w,h);
     return canvas;
@@ -79,13 +271,24 @@
 
   function normalize(values){let sum=0;for(const v of values)sum+=v*v;const n=Math.sqrt(sum)||1;return Array.from(values,v=>v/n);}
 
-  async function extractEmbedding(source,onProgress){
-    const session=await loadModel(onProgress);
+  async function extractEmbedding(source,onProgress,onStatus){
+    const session=await loadModel(onProgress,onStatus);
+    emit(onStatus,'inference','正在执行本地视觉推理…','首次运行可能需要几十秒');
     const inputName=session.inputNames[0];
-    const input=new ort.Tensor('float32',preprocess(source),[1,3,INPUT_SIZE,INPUT_SIZE]);
-    const outputs=await session.run({[inputName]:input});
-    const output=outputs[session.outputNames[0]];
-    return normalize(output.data);
+    const input=new window.ort.Tensor('float32',preprocess(source),[1,3,INPUT_SIZE,INPUT_SIZE]);
+    try{
+      const outputs=await raceTimeout(
+        session.run({[inputName]:input}),
+        TIMEOUTS.inference,
+        ()=>new VisionError('INFERENCE_TIMEOUT','inference','视觉推理超过 60 秒。',{details:`input=${inputName} [1,3,256,256]；outputs=${session.outputNames.join(',')}`,remedy:'关闭其他占用内存的 Safari 标签页后重试；若仍失败，请复制诊断信息。'})
+      );
+      const output=outputs[session.outputNames[0]];
+      if(!output?.data?.length)throw new VisionError('INFERENCE_OUTPUT_EMPTY','inference','模型没有返回视觉特征。',{details:`output=${session.outputNames[0]}`});
+      return normalize(output.data);
+    }catch(error){
+      if(error instanceof VisionError)throw error;
+      throw new VisionError('INFERENCE_FAILED','inference','本地视觉推理失败。',{details:String(error?.stack||error),remedy:'请复制诊断信息；同时确认模型是指定的 MobileCLIP2-S0 vision_model.onnx。',cause:error});
+    }
   }
 
   function rgbToHsv(r,g,b){r/=255;g/=255;b/=255;const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;let h=0;if(d){if(max===r)h=((g-b)/d)%6;else if(max===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;if(h<0)h+=360;}return [h,max?d/max:0,max];}
@@ -110,12 +313,53 @@
     const avg=sat/(n||1);return avg<.18?'简约':avg>.58?'休闲':'通勤';
   }
 
-  async function recognize(source,{filename='',onProgress}={}){
-    const color=analyzeColor(source),style=visualStyle(source);
-    const embedding=await extractEmbedding(source,onProgress);
-    const category=filenameCategory(filename);
-    return {color:color.name,rgb:color.rgb,category,style,embeddingSize:embedding.length,model:'MobileCLIP2-S0',version:VERSION};
+  async function recognize(source,{filename='',onProgress,onStatus}={}){
+    try{
+      const color=analyzeColor(source),style=visualStyle(source);
+      const embedding=await extractEmbedding(source,onProgress,onStatus);
+      const category=filenameCategory(filename);
+      lastError=null;
+      return {color:color.name,rgb:color.rgb,category,style,embeddingSize:embedding.length,model:'MobileCLIP2-S0',version:VERSION,build:BUILD};
+    }catch(error){
+      const normalized=normalizeError(error,lastStage);
+      lastError=normalized;
+      throw normalized;
+    }
   }
 
-  window.YizhenVision={VERSION,MODEL_URL,MODEL_RELATIVE,checkModel,loadModel,recognize,analyzeColor,modelHint};
+  function normalizeError(error,stage='unknown'){
+    if(error instanceof VisionError)return error;
+    if(error?.name==='AbortError')return new VisionError('REQUEST_ABORTED',stage,'请求被浏览器中止。',{details:String(error),remedy:'检查网络后重试。',cause:error});
+    return new VisionError('UNEXPECTED_VISION_ERROR',stage,error?.message||String(error),{details:String(error?.stack||error),remedy:'请复制诊断信息以便定位。',cause:error});
+  }
+
+  function diagnostics(error=lastError){
+    const e=error?normalizeError(error,lastStage):null;
+    return {
+      appVersion:VERSION,
+      build:BUILD,
+      time:new Date().toISOString(),
+      stage:e?.stage||lastStage,
+      code:e?.code||'NONE',
+      message:e?.message||'',
+      details:e?.details||'',
+      remedy:e?.remedy||'',
+      modelUrl:MODEL_URL,
+      expectedModelSha256:EXPECTED_SHA256,
+      runtimeLoaded:Boolean(window.ort),
+      runtimeVersion:window.ort?.env?.versions?.web||window.ort?.version||'unknown',
+      runtimeSource:activeRuntime?.name||'none',
+      wasmBase:activeRuntime?.base||'none',
+      online:navigator.onLine,
+      crossOriginIsolated:Boolean(window.crossOriginIsolated),
+      userAgent:navigator.userAgent
+    };
+  }
+
+  function describeError(error=lastError){
+    const d=diagnostics(error);
+    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
+  }
+
+  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;lastError=null;lastStage='idle';}};
 })();

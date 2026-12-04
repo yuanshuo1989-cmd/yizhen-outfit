@@ -1,6 +1,10 @@
 {
   "name": "Yizhen Daily Outfit PWA",
   "version": "2.1.2",
-  "cacheRevision": "2026-12-04-r2",
-  "buildDate": "2026-12-04"
+  "cacheRevision": "2026-12-04-r3",
+  "buildDate": "2026-12-04",
+  "fixes": [
+    "bounded MobileCLIP2-S0 runtime, model and inference loading with diagnostic errors",
+    "restored geolocation and manual-city weather for daily recommendations"
+  ]
 }

@@ -19,7 +19,7 @@
         <p class="eyebrow" id="todayText"></p>
         <h1>Yizhen的每天穿搭</h1>
       </div>
-      <span class="weather-pill">上海</span>
+      <span id="headerWeatherPill" class="weather-pill">天气未获取</span>
     </header>
 
     <main>
@@ -31,6 +31,29 @@
             <h2>从衣橱里挑一套舒服的</h2>
             <p class="muted">记录越完整，推荐会越贴合你的偏好。</p>
           </div>
+        </div>
+        <div class="card weather-card" aria-labelledby="weatherText">
+          <div class="weather-topline">
+            <div>
+              <p id="weatherPlace" class="eyebrow">今日天气 · 等待定位或输入城市</p>
+              <div class="weather-mainline">
+                <strong id="weatherTemp" class="weather-temp">--°</strong>
+                <div><h3 id="weatherText">获取天气后推荐更准确</h3><p id="weatherRange" class="muted">体感温度、降雨与风力都会用于当天推荐</p></div>
+              </div>
+            </div>
+            <button id="locateWeatherBtn" class="secondary weather-locate" type="button">⌖ 使用当前位置</button>
+          </div>
+          <div class="weather-stats">
+            <span id="weatherFeels" class="weather-stat">体感 --°</span>
+            <span id="weatherRain" class="weather-stat">降雨 --%</span>
+            <span id="weatherWind" class="weather-stat">风速 -- km/h</span>
+            <small id="weatherUpdated" class="muted"></small>
+          </div>
+          <div class="city-weather-row">
+            <input id="cityInput" autocomplete="address-level2" placeholder="输入城市，例如 上海">
+            <button id="cityWeatherBtn" class="secondary" type="button">查天气</button>
+          </div>
+          <p id="weatherStatus" class="muted small weather-status" role="status" aria-live="polite"></p>
         </div>
         <div id="recommendation" class="card empty-state">
           <div class="empty-icon">♡</div>
@@ -66,6 +89,11 @@
           <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
           <p id="recognitionDetail" class="muted small"></p>
           <button id="retryModelBtn" class="text-button" hidden>重试加载模型</button>
+          <details id="recognitionDiagnostics" class="diagnostic-box" hidden>
+            <summary>查看具体诊断信息</summary>
+            <pre id="recognitionDiagnosticText"></pre>
+          </details>
+          <button id="copyDiagnosticBtn" class="text-button" type="button" hidden>复制诊断信息</button>
         </div>
 
         <form id="clothingForm" class="card form-card">
@@ -98,7 +126,7 @@
         <div class="section-heading"><div><p class="eyebrow">设置</p><h2>数据与版本</h2></div></div>
         <div class="card settings-card">
           <div class="setting-row"><div><strong>PWA 版本</strong><p>当前安装版本</p></div><b>v2.1.2</b></div>
-          <div class="setting-row"><div><strong>识图模型</strong><p id="modelStateText">等待检查</p></div><button id="checkModelBtn" class="small-button">检查</button></div>
+          <div class="setting-row"><div><strong>识图模型</strong><p id="modelStateText">等待检查</p><small id="modelDiagnosticText" class="model-diagnostic"></small></div><button id="checkModelBtn" class="small-button">检查</button></div>
           <div class="setting-row path-row"><div><strong>模型路径</strong><code>models/mobileclip2-s0/vision_model.onnx</code></div></div>
         </div>
         <div class="card settings-card">
@@ -118,7 +146,6 @@
     </nav>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js" crossorigin="anonymous"></script>
   <script src="./vision.js"></script>
   <script src="./app.bundle.js"></script>
 </body>

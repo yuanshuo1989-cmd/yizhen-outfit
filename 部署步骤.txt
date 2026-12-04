@@ -1,12 +1,15 @@
-v2.1.2（不含模型）部署步骤
+v2.1.2（2026-12-04-r3，不含模型）部署步骤
 
-1. 解压 ZIP。
-2. 把你已下载的 vision_model.onnx 放到：
+1. 先在当前 App 的“设置”中导出 JSON 备份。
+2. 解压 ZIP。
+3. 你已把 vision_model.onnx 放在 GitHub，因此不要删除仓库中的：
    models\mobileclip2-s0\vision_model.onnx
-3. 打开该文件夹，选中里面的全部内容，上传到原 GitHub 仓库根目录并覆盖旧文件。
-4. 等 GitHub Pages 部署完成。
-5. iPhone Safari 打开原网址，刷新；如主屏幕 PWA 仍显示旧版，完全关闭后再打开。
-6. 进入「设置」确认显示 v2.1.2，并点「检查」。
-7. 「收录」页面可分别使用「拍照」和「从相册选择」。
+4. 把本 ZIP 解压目录中的全部程序文件复制到 GitHub Desktop Clone 的仓库根目录，覆盖同名文件。
+5. Commit message 填：Fix model initialization and restore weather
+6. Commit to main，然后 Push origin，等待 GitHub Pages 部署完成。
+7. 打开 你的Pages地址/version.json，确认 cacheRevision 为 2026-12-04-r3。
+8. 首页刷新一次，再关闭后重新打开一次；iPhone Safari 也执行一次，然后再启动主屏幕 PWA。
+9. 在“设置”中点模型“检查”；在“收录”中测试照片识别。
+10. 首页分别测试“使用当前位置”和手动输入城市查询天气。
 
-注意：上传时不要把最外层文件夹再套一层；仓库根目录应直接看到 index.html。
+注意：上传时不要把最外层文件夹再套一层；仓库根目录应直接看到 index.html。不要清除 Safari 网站数据。

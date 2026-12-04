@@ -9,7 +9,7 @@
 'use strict';
 
 const APP_VERSION = '2.1.2';
-const CACHE_REVISION = '2026-12-04-r2';
+const CACHE_REVISION = '2026-12-04-r3';
 const CACHE_PREFIX = 'yizhen-outfit-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-v${APP_VERSION}-${CACHE_REVISION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-v${APP_VERSION}-${CACHE_REVISION}`;
@@ -23,8 +23,11 @@ const APP_SHELL = [
   './index.html',
   './styles.css',
   './app.bundle.js',
+  './vision.js',
   './manifest.webmanifest',
-  './version.json'
+  './version.json',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
 ];
 
 const scopeUrl = (relativePath) => new URL(relativePath, self.registration.scope).href;
@@ -74,10 +77,17 @@ async function networkFirst(request, cacheName, canonicalKey) {
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   const key = withoutSearch(request.url);
-  const cached = await cache.match(key) || await cache.match(request, { ignoreSearch: true });
+  let cached = await cache.match(key) || await cache.match(request, { ignoreSearch: true });
+  // Reuse the model downloaded by the original v2.1.2 worker instead of
+  // forcing another 45+ MB transfer after this hotfix activates.
+  if (!cached && cacheName === MODEL_CACHE) {
+    const legacy = await caches.open('yizhen-models-v1');
+    cached = await legacy.match(key) || await legacy.match(request, { ignoreSearch: true });
+    if (cached) await cache.put(key, cached.clone());
+  }
   if (cached) return cached;
 
-  const response = await fetch(request);
+  const response = await fetch(request, { cache: 'no-store' });
   await putIfSuccessful(cacheName, key, response);
   return response;
 }
@@ -123,7 +133,7 @@ self.addEventListener('activate', (event) => {
     if (hasCurrentIndex && hasCurrentBundle) {
       const names = await caches.keys();
       await Promise.all(names.map((name) => {
-        if (name.startsWith(CACHE_PREFIX) && !CURRENT_CACHES.has(name)) {
+        if ((name.startsWith(CACHE_PREFIX) && !CURRENT_CACHES.has(name)) || name.startsWith('yizhen-shell-')) {
           return caches.delete(name);
         }
         return Promise.resolve(false);
@@ -191,7 +201,7 @@ self.addEventListener('message', (event) => {
     event.waitUntil((async () => {
       const names = await caches.keys();
       await Promise.all(names
-        .filter((name) => name.startsWith(CACHE_PREFIX))
+        .filter((name) => name.startsWith(CACHE_PREFIX) || name.startsWith('yizhen-shell-') || name === 'yizhen-models-v1')
         .map((name) => caches.delete(name)));
     })());
   }
