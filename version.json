@@ -1,13 +1,13 @@
 {
   "name": "Yizhen Daily Outfit PWA",
   "version": "2.1.2",
-  "cacheRevision": "2026-12-04-r6",
+  "cacheRevision": "2026-12-04-r7",
   "buildDate": "2026-12-04",
   "fixes": [
-    "iPhone Safari/PWA uses ONNX Runtime direct same-origin URL session creation without a page-owned 40MB ArrayBuffer",
-    "Service Worker never intercepts or copies vision_model.onnx into Cache Storage",
-    "activation removes obsolete model Cache Storage entries to release iOS quota and memory pressure",
-    "iPhone direct URL probe, network/model read, WASM initialization and timeout stages have distinct diagnostics",
-    "desktop buffered progress path and all r5 recognition, naming, weather and data behavior remain unchanged"
+    "iPhone forces WASM single-thread, proxy off, SIMD off, sequential execution and conservative memory options",
+    "ORT JS and exact WASM path are pinned to matching version 1.20.1 with same-origin-first loading",
+    "Safari URL-session failure triggers one bounded 64MB no-cache arrayBuffer fallback without chunk duplication",
+    "direct and fallback fetch/session/WASM failures retain separate stages and original errors",
+    "desktop behavior and all r6 application features remain unchanged"
   ]
 }

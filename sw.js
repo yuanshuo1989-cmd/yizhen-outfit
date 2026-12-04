@@ -9,7 +9,7 @@
 'use strict';
 
 const APP_VERSION = '2.1.2';
-const CACHE_REVISION = '2026-12-04-r6';
+const CACHE_REVISION = '2026-12-04-r7';
 const CACHE_PREFIX = 'yizhen-outfit-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-v${APP_VERSION}-${CACHE_REVISION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-v${APP_VERSION}-${CACHE_REVISION}`;
@@ -153,6 +153,11 @@ self.addEventListener('fetch', (event) => {
     // the same-origin model directly from the network. This avoids response
     // cloning, Cache Storage quota pressure, and a second 40+ MB resident copy
     // in iPhone Safari/PWA.
+    return;
+  }
+  if (path.includes('/vendor/onnxruntime/')) {
+    // Keep ORT JS/WASM same-origin when vendored, but do not clone large WASM
+    // responses into Cache Storage on iOS.
     return;
   }
 

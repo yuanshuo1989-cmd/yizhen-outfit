@@ -2,7 +2,7 @@
   'use strict';
 
   const VERSION='2.1.2';
-  const BUILD='2026-12-04-r6';
+  const BUILD='2026-12-04-r7';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
@@ -12,9 +12,12 @@
   const MODEL_MIN_BYTES=30*1024*1024;
   const MODEL_MAX_BYTES=160*1024*1024;
   const EXPECTED_SHA256='13d20ebfa8a8f63890eb2727fe4dc63009ff970f43e0f7d9d2ed999659f70c8a';
-  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,iosDirectSession:240000,inference:60000,modelCheck:15000};
+  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,iosDirectSession:240000,iosFallbackFetch:180000,iosFallbackSession:180000,inference:60000,modelCheck:15000};
+  const IOS_FALLBACK_MAX_BYTES=64*1024*1024;
   const RUNTIME_VERSION='1.20.1';
+  const RUNTIME_WASM_FILE='ort-wasm-simd-threaded.wasm';
   const RUNTIME_SOURCES=[
+    {name:'PWA同源运行库',base:new URL('./vendor/onnxruntime/',document.baseURI).href,local:true},
     {name:'npmmirror',base:`https://registry.npmmirror.com/onnxruntime-web/${RUNTIME_VERSION}/files/dist/`},
     {name:'jsDelivr',base:`https://cdn.jsdelivr.net/npm/onnxruntime-web@${RUNTIME_VERSION}/dist/`},
     {name:'unpkg',base:`https://unpkg.com/onnxruntime-web@${RUNTIME_VERSION}/dist/`}
@@ -158,7 +161,16 @@
       script.async=true;
       script.crossOrigin='anonymous';
       script.src=url;
-      script.onload=()=>window.ort?done():done(new VisionError('RUNTIME_GLOBAL_MISSING','runtime-script',`${source.name} 脚本已加载，但没有提供 window.ort。`,{details:url}));
+      script.onload=()=>{
+        if(!window.ort){done(new VisionError('RUNTIME_GLOBAL_MISSING','runtime-script',`${source.name} 脚本已加载，但没有提供 window.ort。`,{details:url}));return;}
+        const loaded=String(window.ort?.env?.versions?.web||window.ort?.version||'');
+        if(loaded&&!loaded.startsWith(RUNTIME_VERSION)){
+          const error=new VisionError('RUNTIME_VERSION_MISMATCH','runtime-script',`ORT JS 版本与配置不一致：需要 ${RUNTIME_VERSION}，实际 ${loaded}。`,{details:`JS：${url}\nWASM：${source.base}${RUNTIME_WASM_FILE}`,remedy:'必须让 ort.min.js 与 WASM 文件来自同一个 1.20.1 dist 目录。'});
+          try{delete window.ort;}catch{window.ort=undefined;}
+          done(error);return;
+        }
+        done();
+      };
       script.onerror=()=>done(new VisionError('RUNTIME_SCRIPT_FAILED','runtime-script',`无法加载 ONNX Runtime（${source.name}）。`,{details:url,remedy:'应用会自动尝试下一个来源。'}));
       document.head.appendChild(script);
     });
@@ -180,7 +192,7 @@
           return {ort:window.ort,source};
         }catch(error){failures.push(describeError(error));}
       }
-      throw new VisionError('RUNTIME_ALL_SOURCES_FAILED','runtime-script','ONNX Runtime 的三个来源均加载失败。',{details:failures.join('\n---\n'),remedy:'这不是模型文件错误。请检查网络、内容拦截器或企业网络策略，然后重试。'});
+      throw new VisionError('RUNTIME_ALL_SOURCES_FAILED','runtime-script','ONNX Runtime 的同源及外部来源均加载失败。',{details:failures.join('\n---\n'),remedy:'优先上传 vendor/onnxruntime 中与 ORT 1.20.1 匹配的 JS/WASM；否则检查外部网络。'});
     })().catch(error=>{runtimePromise=null;throw error;});
     return runtimePromise;
   }
@@ -251,11 +263,24 @@
 
   function configureRuntime(runtime){
     const {ort,source}=runtime;
+    const ios=deviceProfile().ios;
     ort.env.wasm.numThreads=1;
-    ort.env.wasm.simd=true;
+    ort.env.wasm.simd=!ios;
     ort.env.wasm.proxy=false;
-    ort.env.wasm.wasmPaths=source.base;
+    ort.env.wasm.wasmPaths={
+      [RUNTIME_WASM_FILE]:new URL(RUNTIME_WASM_FILE,source.base).href
+    };
     return {ort,source};
+  }
+
+  function iosSessionOptions(){
+    return {
+      executionProviders:['wasm'],
+      executionMode:'sequential',
+      graphOptimizationLevel:'basic',
+      enableCpuMemArena:false,
+      enableMemPattern:false
+    };
   }
 
   function validateSessionMetadata(session){
@@ -291,19 +316,57 @@
     }
     const directUrl=new URL(MODEL_URL);
     directUrl.searchParams.set('ios-direct',BUILD);
-    emit(onStatus,'ios-direct-session','iPhone 正在直接读取并初始化模型…',`不经过 Service Worker 缓存，不在页面中拼接 ArrayBuffer；模型 ${readableBytes(probe.bytes)}`);
+    emit(onStatus,'ios-direct-session','iPhone 正在直接读取并初始化模型…',`单线程、关闭 SIMD/proxy、基础图优化；模型 ${readableBytes(probe.bytes)}`);
+    let directError=null;
     try{
       const session=await raceTimeout(
-        ort.InferenceSession.create(directUrl.href,{executionProviders:['wasm'],graphOptimizationLevel:'all'}),
+        ort.InferenceSession.create(directUrl.href,iosSessionOptions()),
         TIMEOUTS.iosDirectSession,
-        ()=>new VisionError('IOS_DIRECT_SESSION_TIMEOUT','ios-direct-session','iPhone 直接读取并初始化模型超过 240 秒。',{details:`URL：${directUrl.href}\n大小：${readableBytes(probe.bytes)}\nWASM：${source.name}\nPWA：${profile.standalone?'是':'否'}`,remedy:'确认已部署 r6 Service Worker 并重新打开 PWA；关闭其他 Safari 标签页后重试。'})
+        ()=>new VisionError('IOS_DIRECT_SESSION_TIMEOUT','ios-direct-session','iPhone URL 直传初始化超过 240 秒。',{details:`URL：${directUrl.href}\n大小：${readableBytes(probe.bytes)}\nORT：${RUNTIME_VERSION}\nWASM：${source.name}/${RUNTIME_WASM_FILE}\nPWA：${profile.standalone?'是':'否'}`,remedy:'应用将自动尝试有上限的低内存 ArrayBuffer 回退。'})
       );
       return validateSessionMetadata(session);
     }catch(error){
+      directError=error;
+    }
+    return createIOSBufferFallback(runtime,probe,onStatus,directError);
+  }
+
+  async function createIOSBufferFallback(runtime,probe,onStatus,directError){
+    const {ort,source}=configureRuntime(runtime),reported=Number(probe.bytes)||0;
+    if(reported>IOS_FALLBACK_MAX_BYTES){
+      throw new VisionError('IOS_FALLBACK_SIZE_LIMIT','ios-buffer-fetch',`模型 ${readableBytes(reported)} 超过 iPhone 回退上限 ${readableBytes(IOS_FALLBACK_MAX_BYTES)}。`,{details:`URL 直传原始错误：${String(directError?.stack||directError)}\nORT：${RUNTIME_VERSION}\nWASM：${source.base}${RUNTIME_WASM_FILE}`,remedy:'不能安全建立页面 ArrayBuffer；请复制诊断信息。',cause:directError});
+    }
+    emit(onStatus,'ios-buffer-fetch','URL 直传失败，尝试低内存模型读取…',`上限 ${readableBytes(IOS_FALLBACK_MAX_BYTES)}；不分块、不缓存、不经过 Service Worker clone`);
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),TIMEOUTS.iosFallbackFetch);
+    let buffer=null;
+    try{
+      const response=await fetch(MODEL_URL,{cache:'no-store',credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/octet-stream'}});
+      if(!response.ok)throw new VisionError('IOS_FALLBACK_HTTP_ERROR','ios-buffer-fetch',`iPhone 回退请求失败：HTTP ${response.status}。`,{details:MODEL_URL});
+      const length=Number(response.headers.get('content-length')||reported||0);
+      if(length>IOS_FALLBACK_MAX_BYTES)throw new VisionError('IOS_FALLBACK_SIZE_LIMIT','ios-buffer-fetch',`模型响应 ${readableBytes(length)} 超过回退上限。`,{details:MODEL_URL});
+      buffer=await response.arrayBuffer();
+      validateModelBuffer(buffer,response.headers.get('content-type')||'');
+      if(buffer.byteLength>IOS_FALLBACK_MAX_BYTES)throw new VisionError('IOS_FALLBACK_SIZE_LIMIT','ios-buffer-fetch',`实际模型 ${readableBytes(buffer.byteLength)} 超过回退上限。`,{details:MODEL_URL});
+    }catch(error){
+      clearTimeout(timer);
+      if(error?.name==='AbortError')throw new VisionError('IOS_FALLBACK_FETCH_TIMEOUT','ios-buffer-fetch','iPhone 回退读取模型超过 180 秒。',{details:`URL：${MODEL_URL}\nURL 直传错误：${String(directError?.stack||directError)}`,remedy:'检查 Pages 下载速度，或改用同源 ORT 运行库后重试。',cause:error});
       if(error instanceof VisionError)throw error;
-      const message=String(error?.message||error);
-      const memoryHint=/memory|allocation|out of bounds|abort|compile|wasm/i.test(message);
-      throw new VisionError(memoryHint?'IOS_WASM_OR_MEMORY_FAILED':'IOS_DIRECT_SESSION_FAILED','ios-direct-session','iPhone 已能访问模型 URL，但实际读取或 ONNX/WASM 初始化失败。',{details:`原始错误：${String(error?.stack||error)}\n模型：${directUrl.href}\n大小：${readableBytes(probe.bytes)}\nWASM 来源：${source.name}\nPWA：${profile.standalone?'是':'否'}`,remedy:memoryHint?'可能是 Safari/WASM 内存分配失败。确认使用 r6（模型不进入 Cache Storage），关闭其他标签页并重启 PWA。':'检查 Safari 网络拦截、WASM 文件加载与模型完整性；复制此诊断信息。',cause:error});
+      throw new VisionError('IOS_FALLBACK_FETCH_FAILED','ios-buffer-fetch','iPhone 有上限的模型读取失败。',{details:`回退错误：${String(error?.stack||error)}\nURL 直传错误：${String(directError?.stack||directError)}`,remedy:'复制诊断信息。',cause:error});
+    }finally{clearTimeout(timer);}
+    emit(onStatus,'ios-buffer-session','模型已读取，正在以低内存设置初始化 WASM…',`${readableBytes(buffer.byteLength)}；单一 ArrayBuffer；无 Cache Storage 副本`);
+    try{
+      const session=await raceTimeout(
+        ort.InferenceSession.create(buffer,iosSessionOptions()),
+        TIMEOUTS.iosFallbackSession,
+        ()=>new VisionError('IOS_FALLBACK_SESSION_TIMEOUT','ios-buffer-session','iPhone ArrayBuffer 回退初始化超过 180 秒。',{details:`模型：${readableBytes(buffer?.byteLength||reported)}\nORT：${RUNTIME_VERSION}\nWASM：${source.name}/${RUNTIME_WASM_FILE}`}));
+      buffer=null;
+      return validateSessionMetadata(session);
+    }catch(error){
+      const raw=String(error?.stack||error),memoryHint=/memory|allocation|out of bounds|abort|compile|wasm/i.test(raw);
+      buffer=null;
+      if(error instanceof VisionError)throw error;
+      throw new VisionError(memoryHint?'IOS_WASM_OR_MEMORY_FAILED':'IOS_FALLBACK_SESSION_FAILED','ios-buffer-session','iPhone 已完整读取模型，但 ONNX/WASM 初始化仍失败。',{details:`回退原始错误：${raw}\nURL 直传原始错误：${String(directError?.stack||directError)}\nORT：${RUNTIME_VERSION}\nWASM：${source.base}${RUNTIME_WASM_FILE}\nSIMD：关闭；线程：1；proxy：关闭`,remedy:memoryHint?'属于 WASM 编译或内存分配阶段；关闭其他 Safari 标签页并重启 PWA。':'复制完整诊断信息。',cause:error});
     }
   }
 
@@ -607,6 +670,11 @@
       runtimeVersion:window.ort?.env?.versions?.web||window.ort?.version||'unknown',
       runtimeSource:activeRuntime?.name||'none',
       wasmBase:activeRuntime?.base||'none',
+      runtimeJsUrl:activeRuntime?`${activeRuntime.base}ort.min.js`:'none',
+      runtimeWasmUrl:activeRuntime?new URL(RUNTIME_WASM_FILE,activeRuntime.base).href:'none',
+      wasmNumThreads:window.ort?.env?.wasm?.numThreads??'unknown',
+      wasmSimd:window.ort?.env?.wasm?.simd??'unknown',
+      wasmProxy:window.ort?.env?.wasm?.proxy??'unknown',
       modelLoadMode:profile.ios?'ios-direct-url-low-memory':'desktop-buffered-progress',
       ios:profile.ios,
       standalone:profile.standalone,
@@ -619,7 +687,7 @@
 
   function describeError(error=lastError){
     const d=diagnostics(error);
-    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`加载模式：${d.modelLoadMode}`,`Service Worker 控制：${d.serviceWorkerControlled?'是':'否'}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
+    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`加载模式：${d.modelLoadMode}`,`Service Worker 控制：${d.serviceWorkerControlled?'是':'否'}`,`ORT JS：${d.runtimeJsUrl}`,`ORT WASM：${d.runtimeWasmUrl}`,`WASM 配置：threads=${d.wasmNumThreads}, simd=${d.wasmSimd}, proxy=${d.wasmProxy}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource} / ${d.runtimeVersion}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
   }
 
   window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,NAME_COLOR_THRESHOLDS,buildAutoName,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
