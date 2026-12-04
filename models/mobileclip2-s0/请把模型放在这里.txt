@@ -5,7 +5,15 @@ vision_model.onnx
 最终完整路径必须是：
 models/mobileclip2-s0/vision_model.onnx
 
-期望 SHA-256：
-13d20ebfa8a8f63890eb2727fe4dc63009ff970f43e0f7d9d2ed999659f70c8a
-
 本 ZIP 故意不包含模型本体。放好模型后，再把整个 PWA 文件夹的内容上传到 GitHub 仓库根目录。
+
+r10 还必须在仓库根目录运行：
+prepare-iphone-model-shards.ps1
+
+脚本不会修改或删除 vision_model.onnx；它会为 iPhone 生成：
+models/mobileclip2-s0/vision_model.parts.json
+models/mobileclip2-s0/vision_model.parts/part-000.bin ... part-010.bin
+
+电脑端继续使用原始 vision_model.onnx；iPhone 优先顺序读取这些约 4 MiB 的静态分片。
+
+脚本以实际模型为准记录 totalBytes 和整文件 SHA-256，并记录每个分片的字节数和 SHA-256。用户当前 45,555,784 字节模型可直接生成，不再与旧版固定大小/哈希比较。

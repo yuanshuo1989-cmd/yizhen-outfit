@@ -2,18 +2,21 @@
   'use strict';
 
   const VERSION='2.1.2';
-  const BUILD='2026-12-04-r9';
+  const BUILD='2026-12-04-r10';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
+  const MODEL_SHARD_MANIFEST_RELATIVE='./models/mobileclip2-s0/vision_model.parts.json';
+  const MODEL_SHARD_MANIFEST_URL=new URL(MODEL_SHARD_MANIFEST_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
   // This specific export declares mean=[0,0,0] and std=[1,1,1].
   const MEAN=[0,0,0];
   const STD=[1,1,1];
   const MODEL_MIN_BYTES=30*1024*1024;
   const MODEL_MAX_BYTES=160*1024*1024;
-  const EXPECTED_SHA256='13d20ebfa8a8f63890eb2727fe4dc63009ff970f43e0f7d9d2ed999659f70c8a';
-  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,iosDirectSession:240000,iosGetProbe:45000,iosFallbackFetch:300000,iosFallbackSession:180000,inference:60000,modelCheck:15000};
+  const TIMEOUTS={runtimeSource:15000,modelResponse:25000,modelStall:30000,modelTotal:180000,session:90000,iosDirectSession:240000,iosGetProbe:45000,iosShardManifest:30000,iosShardPart:90000,iosFallbackFetch:300000,iosFallbackSession:180000,inference:60000,modelCheck:15000};
   const IOS_FALLBACK_MAX_BYTES=64*1024*1024;
+  const IOS_SHARD_FORMAT='yizhen-onnx-shards-v1';
+  const IOS_SHARD_MAX_PART_BYTES=8*1024*1024;
   const RUNTIME_VERSION='1.20.1';
   const RUNTIME_WASM_FILE='ort-wasm-simd-threaded.wasm';
   const RUNTIME_MJS_FILE='ort-wasm-simd-threaded.mjs';
@@ -96,7 +99,7 @@
     onStatus?.({stage,message,detail});
   }
 
-  function modelHint(){return '确认 GitHub Pages 地址中的 models/mobileclip2-s0/vision_model.onnx 是约 45.6 MB 的二进制文件，而不是 Git LFS 指针或 HTML 页面。';}
+  function modelHint(){return '确认 GitHub Pages 地址中的 models/mobileclip2-s0/vision_model.onnx 是实际的 MobileCLIP2-S0 二进制文件，而不是 Git LFS 指针或 HTML 页面；iPhone 分片的总大小和 SHA-256 以生成脚本写入的 manifest 为准。';}
 
   function raceTimeout(promise,ms,errorFactory){
     let timer;
@@ -183,13 +186,13 @@
     const size=buffer.byteLength;
     const prefix=prefixText(buffer).trim();
     if(prefix.startsWith('version https://git-lfs.github.com/spec/v1')){
-      throw new VisionError('MODEL_LFS_POINTER','model-validate','服务器返回的是 Git LFS 指针，不是真实 ONNX 模型。',{details:`收到 ${size} 字节；${prefix.slice(0,180)}`,remedy:'GitHub Pages 不能把 LFS 指针当作模型运行。请确保 Pages 发布目录内是实际的 45.6 MB vision_model.onnx。'});
+      throw new VisionError('MODEL_LFS_POINTER','model-validate','服务器返回的是 Git LFS 指针，不是真实 ONNX 模型。',{details:`收到 ${size} 字节；${prefix.slice(0,180)}`,remedy:'GitHub Pages 不能把 LFS 指针当作模型运行。请确保 Pages 发布目录内是实际的 vision_model.onnx。'});
     }
     if(/^<!doctype html|^<html|<title>.*(?:404|not found)/i.test(prefix)||/text\/html/i.test(contentType)){
       throw new VisionError('MODEL_RETURNED_HTML','model-validate','模型地址返回了 HTML 页面。',{details:`Content-Type: ${contentType||'未提供'}；开头：${prefix.slice(0,140)}`,remedy:'直接在浏览器打开模型 URL，确认不是 404、登录页或 GitHub 错误页。'});
     }
     if(size<MODEL_MIN_BYTES){
-      throw new VisionError('MODEL_TOO_SMALL','model-validate','模型文件大小不正确。',{details:`实际 ${readableBytes(size)}，预期约 45.6 MB；Content-Type: ${contentType||'未提供'}`,remedy:modelHint()});
+      throw new VisionError('MODEL_TOO_SMALL','model-validate','模型文件大小不正确。',{details:`实际 ${readableBytes(size)}，有效模型应至少为 ${readableBytes(MODEL_MIN_BYTES)}；Content-Type: ${contentType||'未提供'}`,remedy:modelHint()});
     }
     if(size>MODEL_MAX_BYTES){
       throw new VisionError('MODEL_TOO_LARGE','model-validate','模型文件大小异常。',{details:`实际 ${readableBytes(size)}`,remedy:'请确认使用的是 MobileCLIP2-S0 的 vision_model.onnx，而不是 text_model.onnx。'});
@@ -326,7 +329,7 @@
       return all.buffer;
     }catch(error){
       if(error?.name==='AbortError'){
-        throw new VisionError(abortCode,'model-fetch',abortMessage,{details:MODEL_URL,remedy:'先在浏览器直接打开模型 URL，确认能够完整下载约 45.6 MB；然后回到应用重试。',cause:error});
+        throw new VisionError(abortCode,'model-fetch',abortMessage,{details:MODEL_URL,remedy:'先在浏览器直接打开模型 URL，确认能够完整下载实际 vision_model.onnx；然后回到应用重试。',cause:error});
       }
       throw normalizeError(error,'model-fetch');
     }finally{
@@ -381,6 +384,201 @@
     }catch(error){
       if(error instanceof VisionError)throw error;
       throw new VisionError('SESSION_INIT_FAILED','session-create','ONNX Runtime 无法初始化该模型。',{details:String(error?.stack||error),remedy:'检查模型是否完整、WASM 来源是否可访问，以及 Safari 是否有足够可用内存。',cause:error});
+    }
+  }
+
+  async function sha256Hex(buffer){
+    const subtle=window.crypto?.subtle;
+    if(!subtle)return '';
+    const digest=await subtle.digest('SHA-256',buffer);
+    return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('');
+  }
+
+  const SHA256_K=new Uint32Array([
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ]);
+  function createIncrementalSha256(){
+    const state=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+    const tail=new Uint8Array(64);let tailLength=0,totalBytes=0,finished=false;
+    const rotate=(value,bits)=>(value>>>bits)|(value<<(32-bits));
+    const process=(bytes,offset)=>{
+      const w=new Uint32Array(64);
+      for(let i=0;i<16;i++){const p=offset+i*4;w[i]=((bytes[p]<<24)|(bytes[p+1]<<16)|(bytes[p+2]<<8)|bytes[p+3])>>>0;}
+      for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2],s0=rotate(a,7)^rotate(a,18)^(a>>>3),s1=rotate(b,17)^rotate(b,19)^(b>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;}
+      let a=state[0],b=state[1],c=state[2],d=state[3],e=state[4],f=state[5],g=state[6],h=state[7];
+      for(let i=0;i<64;i++){
+        const s1=rotate(e,6)^rotate(e,11)^rotate(e,25),choice=(e&f)^(~e&g),t1=(h+s1+choice+SHA256_K[i]+w[i])>>>0;
+        const s0=rotate(a,2)^rotate(a,13)^rotate(a,22),majority=(a&b)^(a&c)^(b&c),t2=(s0+majority)>>>0;
+        h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;
+      }
+      state[0]=(state[0]+a)>>>0;state[1]=(state[1]+b)>>>0;state[2]=(state[2]+c)>>>0;state[3]=(state[3]+d)>>>0;
+      state[4]=(state[4]+e)>>>0;state[5]=(state[5]+f)>>>0;state[6]=(state[6]+g)>>>0;state[7]=(state[7]+h)>>>0;
+    };
+    return {
+      update(input){
+        if(finished)throw new Error('SHA-256 accumulator is already finalized');
+        const bytes=input instanceof Uint8Array?input:new Uint8Array(input);totalBytes+=bytes.byteLength;let offset=0;
+        if(tailLength){const count=Math.min(64-tailLength,bytes.byteLength);tail.set(bytes.subarray(0,count),tailLength);tailLength+=count;offset+=count;if(tailLength===64){process(tail,0);tailLength=0;}}
+        while(offset+64<=bytes.byteLength){process(bytes,offset);offset+=64;}
+        if(offset<bytes.byteLength){tail.set(bytes.subarray(offset),0);tailLength=bytes.byteLength-offset;}
+      },
+      digestHex(){
+        if(finished)throw new Error('SHA-256 accumulator is already finalized');finished=true;
+        tail[tailLength++]=0x80;
+        if(tailLength>56){tail.fill(0,tailLength);process(tail,0);tail.fill(0);tailLength=0;}else tail.fill(0,tailLength);
+        const high=Math.floor(totalBytes/0x20000000),low=(totalBytes*8)>>>0;
+        tail[56]=(high>>>24)&255;tail[57]=(high>>>16)&255;tail[58]=(high>>>8)&255;tail[59]=high&255;
+        tail[60]=(low>>>24)&255;tail[61]=(low>>>16)&255;tail[62]=(low>>>8)&255;tail[63]=low&255;process(tail,0);
+        return Array.from(state,value=>value.toString(16).padStart(8,'0')).join('');
+      }
+    };
+  }
+
+  function validateShardManifest(manifest){
+    const invalid=(message,details='')=>{throw new VisionError('MODEL_SHARD_MANIFEST_INVALID','ios-shard-manifest',message,{details:details||JSON.stringify(manifest,null,2),remedy:'在仓库根目录重新运行 prepare-iphone-model-shards.ps1，并完整上传 manifest 和 vision_model.parts 目录。'});};
+    if(!manifest||typeof manifest!=='object'||Array.isArray(manifest))invalid('iPhone 模型分片清单不是 JSON 对象。');
+    if(manifest.format!==IOS_SHARD_FORMAT||Number(manifest.version)!==1)invalid('iPhone 模型分片清单格式或版本不受支持。');
+    if(manifest.model!=='vision_model.onnx')invalid('分片清单指向了错误的模型文件。');
+    const totalBytes=Number(manifest.totalBytes),modelSha256=String(manifest.sha256||'').toLowerCase(),partSize=Number(manifest.partSize);
+    if(!Number.isSafeInteger(totalBytes)||totalBytes<MODEL_MIN_BYTES||totalBytes>MODEL_MAX_BYTES)invalid(`分片清单模型大小无效：${totalBytes||'未提供'}。`,`允许范围 ${MODEL_MIN_BYTES}–${MODEL_MAX_BYTES} 字节；manifest=${totalBytes||'未提供'}。`);
+    if(!/^[0-9a-f]{64}$/.test(modelSha256))invalid('分片清单缺少有效的整文件 SHA-256。',`manifest sha256=${modelSha256||'未提供'}`);
+    if(!Number.isSafeInteger(partSize)||partSize<256*1024||partSize>IOS_SHARD_MAX_PART_BYTES)invalid('分片大小不在 iPhone 低内存加载允许范围内。',`partSize=${partSize||'未提供'}；最大 ${IOS_SHARD_MAX_PART_BYTES}`);
+    if(!Array.isArray(manifest.parts)||!manifest.parts.length||manifest.parts.length>256)invalid('分片清单没有有效的 parts 数组。');
+    const expectedCount=Math.ceil(totalBytes/partSize);
+    if(manifest.parts.length!==expectedCount)invalid('分片数量与模型总大小不一致。',`预期 ${expectedCount} 片；实际 ${manifest.parts.length} 片。`);
+    let sum=0;
+    const parts=manifest.parts.map((part,index)=>{
+      const file=String(part?.file||''),bytes=Number(part?.bytes),sha256=String(part?.sha256||'').toLowerCase();
+      const expectedFile=`vision_model.parts/part-${String(index).padStart(3,'0')}.bin`;
+      const expectedBytes=index===expectedCount-1?totalBytes-partSize*index:partSize;
+      if(file!==expectedFile)invalid(`分片 ${index+1} 路径或顺序无效。`,`预期 ${expectedFile}\n实际 ${file||'未提供'}`);
+      if(!Number.isSafeInteger(bytes)||bytes!==expectedBytes||bytes<=0||bytes>IOS_SHARD_MAX_PART_BYTES)invalid(`分片 ${index+1} 的字节数无效。`,`预期 ${expectedBytes}；实际 ${bytes||'未提供'}`);
+      if(!/^[0-9a-f]{64}$/.test(sha256))invalid(`分片 ${index+1} 缺少有效 SHA-256。`,`file=${file}\nsha256=${sha256||'未提供'}`);
+      const url=new URL(file,MODEL_SHARD_MANIFEST_URL);
+      const allowedBase=new URL('./models/mobileclip2-s0/vision_model.parts/',document.baseURI);
+      if(url.origin!==allowedBase.origin||!url.pathname.startsWith(allowedBase.pathname)||url.search||url.hash)invalid(`分片 ${index+1} URL 越出允许目录。`,url.href);
+      sum+=bytes;
+      return {index,file,url:url.href,bytes,sha256};
+    });
+    if(sum!==totalBytes)invalid('所有分片字节数之和与模型总大小不一致。',`parts=${sum}；model=${totalBytes}`);
+    return {format:manifest.format,version:1,model:manifest.model,totalBytes,sha256:modelSha256,partSize,parts};
+  }
+
+  async function loadIOSShardManifest(onStatus,{allowMissing=false}={}){
+    emit(onStatus,'ios-shard-manifest','iPhone 正在读取低内存模型分片清单…','清单和分片直接走同源网络，不经过 Service Worker 或 Cache Storage');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort('ios-shard-manifest-timeout'),TIMEOUTS.iosShardManifest);
+    let response=null,facts=null;
+    try{
+      response=await fetch(MODEL_SHARD_MANIFEST_URL,{method:'GET',cache:'no-store',credentials:'same-origin',redirect:'follow',signal:controller.signal,headers:{Accept:'application/json'}});
+      facts=responseFacts(response);
+      if(response.status===404&&allowMissing)return {available:false,facts,diagnostic:formatResponseFacts(facts)};
+      if(!response.ok)throw new VisionError('MODEL_SHARD_MANIFEST_FAILED','ios-shard-manifest',`iPhone 模型分片清单返回 HTTP ${response.status}。`,{details:formatResponseFacts(facts),remedy:'确认 vision_model.parts.json 已部署到 models/mobileclip2-s0/。'});
+      const contentType=facts.contentType.toLowerCase();
+      if(/text\/html/.test(contentType))throw new VisionError('MODEL_SHARD_MANIFEST_INVALID','ios-shard-manifest','iPhone 模型分片清单返回了 HTML。',{details:formatResponseFacts(facts),remedy:'确认 manifest URL 没有返回 GitHub Pages 404 页面。'});
+      let manifest;
+      try{manifest=JSON.parse(await response.text());}
+      catch(error){throw new VisionError('MODEL_SHARD_MANIFEST_INVALID','ios-shard-manifest','iPhone 模型分片清单不是有效 JSON。',{details:`${formatResponseFacts(facts)}\n原始异常：${String(error?.stack||error)}`,remedy:'重新运行 prepare-iphone-model-shards.ps1。',cause:error});}
+      return {available:true,facts,manifest:validateShardManifest(manifest)};
+    }catch(error){
+      if(error instanceof VisionError)throw error;
+      const raw=String(error?.stack||error),httpFacts=facts?formatResponseFacts(facts):'未收到 HTTP Response';
+      if(error?.name==='AbortError')throw new VisionError('MODEL_SHARD_MANIFEST_FAILED','ios-shard-manifest','iPhone 模型分片清单读取超过30秒。',{details:`${httpFacts}\n原始异常：${raw}`,remedy:'检查 vision_model.parts.json 的 Pages URL 和网络。',cause:error});
+      throw new VisionError('MODEL_SHARD_MANIFEST_FAILED','ios-shard-manifest','iPhone 模型分片清单读取失败。',{details:`${httpFacts}\n原始异常：${raw}`,remedy:'检查 manifest URL、Service Worker 绕过和网络。',cause:error});
+    }finally{clearTimeout(timer);}
+  }
+
+  async function checkIOSShards(){
+    try{
+      const result=await loadIOSShardManifest(null,{allowMissing:true});
+      if(!result.available)throw new VisionError('MODEL_SHARD_MANIFEST_MISSING','ios-shard-manifest','iPhone 模型分片清单尚未部署。',{details:result.diagnostic,remedy:'运行 prepare-iphone-model-shards.ps1 后上传 vision_model.parts.json 和 vision_model.parts/。'});
+      return {ok:true,url:MODEL_SHARD_MANIFEST_URL,totalBytes:result.manifest.totalBytes,partCount:result.manifest.parts.length,partSize:result.manifest.partSize,message:`iPhone 分片清单正常（${result.manifest.parts.length} 片，共 ${readableBytes(result.manifest.totalBytes)}）`};
+    }catch(error){const normalized=normalizeError(error,'ios-shard-manifest');return {ok:false,url:MODEL_SHARD_MANIFEST_URL,error:normalized,message:normalized.message,diagnostic:describeError(normalized)};}
+  }
+
+  async function fetchIOSShard(part,onStatus,totalParts){
+    emit(onStatus,'ios-shard-fetch','iPhone 正在分片读取模型…',`${part.index+1} / ${totalParts} · ${readableBytes(part.bytes)} · 单片读取后立即写入最终缓冲区`);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort('ios-shard-part-timeout'),TIMEOUTS.iosShardPart);
+    let response=null,facts=null,buffer=null;
+    try{
+      response=await fetch(part.url,{method:'GET',cache:'no-store',credentials:'same-origin',redirect:'follow',signal:controller.signal,headers:{Accept:'application/octet-stream'}});
+      facts=responseFacts(response);
+      if(!response.ok)throw new VisionError('MODEL_SHARD_FETCH_FAILED','ios-shard-fetch',`模型分片 ${part.index+1}/${totalParts} 返回 HTTP ${response.status}。`,{details:`文件：${part.file}\n${formatResponseFacts(facts)}`,remedy:'确认所有 part-xxx.bin 已完整上传，且 URL 没有返回 HTML。'});
+      if(/text\/html/i.test(facts.contentType))throw new VisionError('MODEL_SHARD_FETCH_FAILED','ios-shard-fetch',`模型分片 ${part.index+1}/${totalParts} 返回了 HTML。`,{details:`文件：${part.file}\n${formatResponseFacts(facts)}`,remedy:'检查 GitHub Pages 路径和文件名大小写。'});
+      buffer=await response.arrayBuffer();
+      if(buffer.byteLength!==part.bytes)throw new VisionError('MODEL_SHARD_SIZE_MISMATCH','ios-shard-fetch',`模型分片 ${part.index+1}/${totalParts} 大小不匹配。`,{details:`文件：${part.file}\n预期：${part.bytes} 字节\n实际：${buffer.byteLength} 字节\n${formatResponseFacts(facts)}`,remedy:'重新生成并上传全部分片，不要混用旧清单与新分片。'});
+      const actualHash=await sha256Hex(buffer);
+      if(actualHash&&actualHash!==part.sha256)throw new VisionError('MODEL_SHARD_HASH_MISMATCH','ios-shard-fetch',`模型分片 ${part.index+1}/${totalParts} SHA-256 不匹配。`,{details:`文件：${part.file}\n预期：${part.sha256}\n实际：${actualHash}\n${formatResponseFacts(facts)}`,remedy:'该分片可能上传不完整或与清单版本不同；重新生成并上传整个 vision_model.parts 目录。'});
+      return {buffer,facts,hashVerified:Boolean(actualHash)};
+    }catch(error){
+      if(error instanceof VisionError)throw error;
+      const raw=String(error?.stack||error),httpFacts=facts?formatResponseFacts(facts):'未收到 HTTP Response';
+      if(error?.name==='AbortError')throw new VisionError('MODEL_SHARD_FETCH_FAILED','ios-shard-fetch',`模型分片 ${part.index+1}/${totalParts} 读取超过90秒。`,{details:`文件：${part.file}\n${httpFacts}\n原始异常：${raw}`,remedy:'检查该 .bin URL、网络和 GitHub Pages 响应。',cause:error});
+      throw new VisionError('MODEL_SHARD_FETCH_FAILED','ios-shard-fetch',`模型分片 ${part.index+1}/${totalParts} 读取失败。`,{details:`文件：${part.file}\n${httpFacts}\n原始异常：${raw}`,remedy:'根据 HTTP status、MIME、Content-Length 和原始异常检查该分片。',cause:error});
+    }finally{clearTimeout(timer);}
+  }
+
+  async function tryCreateIOSShardSession(runtime,onStatus){
+    const loaded=await loadIOSShardManifest(onStatus,{allowMissing:true});
+    if(!loaded.available)return {session:null,missingDiagnostic:loaded.diagnostic};
+    const manifest=loaded.manifest,{ort,source}=configureRuntime(runtime);
+    let assembled=null,offset=0,verifiedParts=0,assembledHash='';
+    try{
+      emit(onStatus,'ios-shard-assemble','iPhone 正在准备模型分片缓冲区…',`最终缓冲区 ${readableBytes(manifest.totalBytes)}；峰值约为最终缓冲区加一片 ${readableBytes(manifest.partSize)}`);
+      assembled=new Uint8Array(manifest.totalBytes);
+      const wholeFileHasher=createIncrementalSha256();
+      for(const part of manifest.parts){
+        let fetched=await fetchIOSShard(part,onStatus,manifest.parts.length);
+        const partBytes=new Uint8Array(fetched.buffer);
+        wholeFileHasher.update(partBytes);
+        assembled.set(partBytes,offset);
+        offset+=fetched.buffer.byteLength;
+        if(fetched.hashVerified)verifiedParts++;
+        fetched=null;
+      }
+      if(offset!==manifest.totalBytes)throw new VisionError('MODEL_SHARD_ASSEMBLY_FAILED','ios-shard-assemble','模型分片组装后的总字节数不正确。',{details:`预期 ${manifest.totalBytes}；实际 ${offset}`});
+      assembledHash=wholeFileHasher.digestHex();
+      if(assembledHash!==manifest.sha256)throw new VisionError('MODEL_SHARD_HASH_MISMATCH','ios-shard-assemble','组装后的模型 SHA-256 与 manifest 不匹配。',{details:`manifest：${manifest.sha256}\n组装结果：${assembledHash}\n总字节数：${offset}`,remedy:'模型分片与 manifest 不是同一次生成的结果；重新运行生成脚本并完整上传 manifest 和全部分片。'});
+      if(assembled[0]!==0x08)throw new VisionError('MODEL_SHARD_ASSEMBLY_FAILED','ios-shard-assemble','组装后的文件没有预期的 ONNX ModelProto 开头。',{details:`首字节 0x${Number(assembled[0]||0).toString(16).padStart(2,'0')}`,remedy:'重新生成并完整上传分片；不要修改 .bin 内容。'});
+      validateModelBuffer(assembled.buffer,'application/octet-stream');
+    }catch(error){
+      assembled=null;
+      if(error instanceof VisionError)throw error;
+      throw new VisionError('MODEL_SHARD_ASSEMBLY_FAILED','ios-shard-assemble','iPhone 模型分片组装失败。',{details:String(error?.stack||error),remedy:'检查 iPhone 可用内存以及分片清单/文件完整性。',cause:error});
+    }
+    emit(onStatus,'ios-shard-session','模型分片已组装，正在初始化 WASM…',`${readableBytes(manifest.totalBytes)}；${manifest.parts.length} 片；整文件SHA-256=${assembledHash.slice(0,12)}…；分片SHA验证 ${verifiedParts}/${manifest.parts.length}；线程1，proxy关闭`);
+    try{
+      const session=await raceTimeout(
+        ort.InferenceSession.create(assembled.buffer,iosSessionOptions()),
+        TIMEOUTS.iosFallbackSession,
+        ()=>new VisionError('WASM_RUNTIME_FAILED','ios-shard-session','iPhone 分片模型 ONNX/WASM 初始化超过180秒。',{details:`模型：${readableBytes(manifest.totalBytes)}\n分片：${manifest.parts.length}\nORT：${RUNTIME_VERSION}\nWASM：${source.name}/${RUNTIME_WASM_FILE}`,remedy:'模型正文已成功分片读取；此阶段请检查 WASM 编译、内存和 ORT 三项资源。'})
+      );
+      assembled=null;
+      return {session:validateSessionMetadata(session),missingDiagnostic:''};
+    }catch(error){
+      const raw=String(error?.stack||error),memoryHint=/memory|allocation|out of bounds|abort|compile|wasm/i.test(raw);
+      assembled=null;
+      if(error instanceof VisionError)throw error;
+      throw new VisionError('WASM_RUNTIME_FAILED','ios-shard-session','模型分片已完整读取并验证，但 ONNX/WASM 初始化失败。',{details:`模型：${readableBytes(manifest.totalBytes)}\n整文件SHA-256：${assembledHash}\n分片：${manifest.parts.length}\n分片SHA验证：${verifiedParts}/${manifest.parts.length}\n原始异常：${raw}\nORT：${RUNTIME_VERSION}\nWASM：${source.base}${RUNTIME_WASM_FILE}\nSIMD：开启并匹配wasm；线程：1；proxy：关闭\n内存相关：${memoryHint?'是':'否'}`,remedy:memoryHint?'正文传输已成功；关闭其他 Safari 标签页并重启 PWA 后重试。':'正文传输已成功；检查 ORT JS/MJS/WASM 同版本同目录及原始异常。',cause:error});
+    }
+  }
+
+  async function createIOSSession(runtime,onStatus){
+    const shards=await tryCreateIOSShardSession(runtime,onStatus);
+    if(shards.session)return shards.session;
+    emit(onStatus,'ios-shard-manifest','未部署 iPhone 静态分片，回退到原有单文件路径…','GitHub Pages 的约40MB gzip响应在 iOS WebKit 可能失败；建议运行 prepare-iphone-model-shards.ps1');
+    try{return await createIOSDirectSession(runtime,onStatus);}
+    catch(error){
+      const normalized=normalizeError(error,lastStage);
+      normalized.details=`${normalized.details||''}\n分片清单回退原因：\n${shards.missingDiagnostic||'vision_model.parts.json 不可用'}`.trim();
+      normalized.remedy=`${normalized.remedy||''} 请运行 prepare-iphone-model-shards.ps1 并上传静态分片。`.trim();
+      throw normalized;
     }
   }
 
@@ -477,8 +675,8 @@
     sessionPromise=(async()=>{
       const runtime=await ensureRuntime(onStatus);
       if(deviceProfile().ios){
-        const session=await createIOSDirectSession(runtime,onStatus);
-        emit(onStatus,'ready','iPhone 模型初始化完成','Session 已保留在内存中，后续识别直接复用');
+        const session=await createIOSSession(runtime,onStatus);
+        emit(onStatus,'ready','iPhone 模型初始化完成','Session 已保留在内存中，后续识别直接复用；静态分片不写入 Cache Storage');
         return session;
       }
       const buffer=await fetchWithProgress(MODEL_URL,onProgress,onStatus);
@@ -767,7 +965,8 @@
       details:e?.details||'',
       remedy:e?.remedy||'',
       modelUrl:MODEL_URL,
-      expectedModelSha256:EXPECTED_SHA256,
+      modelShardManifestUrl:MODEL_SHARD_MANIFEST_URL,
+      modelIntegrity:'iPhone分片按manifest实际totalBytes/sha256及各分片sha256验证；电脑端保持单文件路径',
       runtimeLoaded:Boolean(window.ort),
       runtimeVersion:window.ort?.env?.versions?.web||window.ort?.version||'unknown',
       runtimeSource:activeRuntime?.name||'none',
@@ -778,7 +977,7 @@
       wasmNumThreads:window.ort?.env?.wasm?.numThreads??'unknown',
       wasmSimd:window.ort?.env?.wasm?.simd??'unknown',
       wasmProxy:window.ort?.env?.wasm?.proxy??'unknown',
-      modelLoadMode:profile.ios?'ios-direct-url-low-memory':'desktop-buffered-progress',
+      modelLoadMode:profile.ios?'ios-static-shards-first-with-r9-fallback':'desktop-buffered-progress-r5',
       ios:profile.ios,
       standalone:profile.standalone,
       serviceWorkerControlled:Boolean(navigator.serviceWorker?.controller),
@@ -790,8 +989,8 @@
 
   function describeError(error=lastError){
     const d=diagnostics(error);
-    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`加载模式：${d.modelLoadMode}`,`Service Worker 控制：${d.serviceWorkerControlled?'是':'否'}`,`ORT JS：${d.runtimeJsUrl}`,`ORT MJS：${d.runtimeMjsUrl}`,`ORT WASM：${d.runtimeWasmUrl}`,`WASM 配置：threads=${d.wasmNumThreads}, simd=${d.wasmSimd}, proxy=${d.wasmProxy}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource} / ${d.runtimeVersion}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
+    return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`iPhone分片清单：${d.modelShardManifestUrl}`,`加载模式：${d.modelLoadMode}`,`Service Worker 控制：${d.serviceWorkerControlled?'是':'否'}`,`ORT JS：${d.runtimeJsUrl}`,`ORT MJS：${d.runtimeMjsUrl}`,`ORT WASM：${d.runtimeWasmUrl}`,`WASM 配置：threads=${d.wasmNumThreads}, simd=${d.wasmSimd}, proxy=${d.wasmProxy}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource} / ${d.runtimeVersion}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
   }
 
-  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,NAME_COLOR_THRESHOLDS,buildAutoName,checkModel,checkRuntimeAssets,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
+  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,MODEL_SHARD_MANIFEST_URL,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,NAME_COLOR_THRESHOLDS,buildAutoName,checkModel,checkIOSShards,checkRuntimeAssets,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
 })();

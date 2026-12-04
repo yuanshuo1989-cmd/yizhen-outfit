@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const APP_VERSION='2.1.2',BUILD='2026-12-04-r9',DB_NAME='YizhenOutfitDB',DB_VERSION=2;
+const APP_VERSION='2.1.2',BUILD='2026-12-04-r10',DB_NAME='YizhenOutfitDB',DB_VERSION=2;
 const WEATHER_TEXT={0:'晴朗',1:'大致晴朗',2:'多云',3:'阴天',45:'有雾',48:'雾凇',51:'毛毛雨',53:'毛毛雨',55:'较强毛毛雨',56:'冻毛雨',57:'强冻毛雨',61:'小雨',63:'中雨',65:'大雨',66:'冻雨',67:'强冻雨',71:'小雪',73:'中雪',75:'大雪',77:'米雪',80:'阵雨',81:'较强阵雨',82:'强阵雨',85:'阵雪',86:'强阵雪',95:'雷雨',96:'雷雨伴冰雹',99:'强雷雨伴冰雹'};
 const WET_CODES=new Set([51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99]);
 let db,currentPhoto='',currentFile=null,toastTimer,weather=null,lastRecognitionError=null;
@@ -35,6 +35,10 @@ function recognitionStage({stage,message,detail}){
     'ios-model-probe':12,
     'ios-model-get-probe':18,
     'ios-direct-session':72,
+    'ios-shard-manifest':12,
+    'ios-shard-assemble':18,
+    'ios-shard-fetch':48,
+    'ios-shard-session':82,
     'ios-buffer-fetch':48,
     'ios-buffer-session':82,
     'ready':90,
@@ -233,14 +237,14 @@ function normalizeBackup(data){const root=data.data||data;const clothes=root.clo
 function bindBackup(){$('#exportBtn').addEventListener('click',async()=>{const payload={app:'Yizhen Daily Outfit',version:APP_VERSION,build:BUILD,exportedAt:new Date().toISOString(),clothes:await getAll('clothes'),history:await getAll('history'),weather};download(`yizhen-outfit-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(payload,null,2));toast('备份已导出');});$('#importInput').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{const data=normalizeBackup(JSON.parse(await file.text()));if(!confirm(`将导入 ${data.clothes.length} 件衣物。是否先清空当前衣橱？`))return;await clearStore('clothes');await clearStore('history');for(const raw of data.clothes){const i={...raw,id:raw.id||`cloth-${Date.now()}-${Math.random().toString(36).slice(2)}`,photo:raw.photo||raw.image||raw.imageData||''};await put('clothes',i);}for(const raw of data.history){await put('history',{...raw,id:raw.id||`history-${Date.now()}-${Math.random().toString(36).slice(2)}`});}if(data.weather){weather=data.weather;saveWeather();renderWeather();}toast('备份恢复完成');await Promise.all([renderWardrobe(),renderHistory(),renderRecommendation()]);}catch(err){alert(`导入失败：${err.message}`);}finally{e.target.value='';}});}
 
 async function updateModelState(){
-  const el=$('#modelStateText'),detail=$('#modelDiagnosticText');el.textContent='正在检查模型与 ORT 三项资源…';detail.textContent='';
-  const [model,runtime]=await Promise.all([YizhenVision.checkModel(),YizhenVision.checkRuntimeAssets()]);
-  if(model.ok&&runtime.ok){
-    el.textContent=`${model.message}；ORT ${runtime.version} 三项资源正常`;el.style.color='#567563';
-    detail.textContent=[`${model.url}${model.contentType?` · ${model.contentType}`:''}`,...runtime.assets.map(item=>`${item.name} · HTTP ${item.facts.status} · ${item.facts.contentType||'无MIME'}`)].join('\n');toast('模型和 ORT 三项资源均可访问');
+  const el=$('#modelStateText'),detail=$('#modelDiagnosticText');el.textContent='正在检查模型、iPhone分片与 ORT 三项资源…';detail.textContent='';
+  const [model,shards,runtime]=await Promise.all([YizhenVision.checkModel(),YizhenVision.checkIOSShards(),YizhenVision.checkRuntimeAssets()]);
+  if(model.ok&&shards.ok&&runtime.ok){
+    el.textContent=`${model.message}；${shards.message}；ORT ${runtime.version} 三项资源正常`;el.style.color='#567563';
+    detail.textContent=[`${model.url}${model.contentType?` · ${model.contentType}`:''}`,`${shards.url} · ${shards.partCount}片 · ${shards.totalBytes}字节`,...runtime.assets.map(item=>`${item.name} · HTTP ${item.facts.status} · ${item.facts.contentType||'无MIME'}`)].join('\n');toast('模型、iPhone分片和 ORT 三项资源均可访问');
   }else{
-    const error=runtime.ok?model.error:runtime.error;el.textContent=`检查失败：${error?.code||model.status||'NETWORK'}`;el.style.color='#a35e51';
-    detail.textContent=[model.ok?model.message:(model.diagnostic||model.message),runtime.ok?runtime.message:(runtime.diagnostic||runtime.message)].join('\n\n');toast('模型或 ORT 资源检查失败，请查看详情');
+    const error=!model.ok?model.error:!shards.ok?shards.error:runtime.error;el.textContent=`检查失败：${error?.code||model.status||'NETWORK'}`;el.style.color='#a35e51';
+    detail.textContent=[model.ok?model.message:(model.diagnostic||model.message),shards.ok?shards.message:(shards.diagnostic||shards.message),runtime.ok?runtime.message:(runtime.diagnostic||runtime.message)].join('\n\n');toast('模型、iPhone分片或 ORT 资源检查失败，请查看详情');
   }
 }
 function bindSettings(){$('#checkModelBtn').addEventListener('click',updateModelState);}

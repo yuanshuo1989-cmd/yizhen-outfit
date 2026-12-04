@@ -1,17 +1,24 @@
-v2.1.2（2026-12-04-r9，不含模型）部署步骤
+v2.1.2（2026-12-04-r10，不含模型/分片）部署步骤
 
 1. 先在当前 App 的“设置”中导出 JSON 备份。
-2. 解压 ZIP。
-3. 必须运行 .\下载ORT运行库.ps1，生成同源 ORT 1.20.1 的 JS/MJS/WASM 三项资源。
-4. 你已把 vision_model.onnx 放在 GitHub，因此不要删除仓库中的：
-   models\mobileclip2-s0\vision_model.onnx
-5. 把本 ZIP 解压目录中的全部程序文件和整个 ai-prototypes 文件夹复制到 GitHub Desktop Clone 的仓库根目录，覆盖同名文件。
-6. Commit message 填：Add missing ORT MJS sidecar
-7. Commit to main，然后 Push origin，等待 GitHub Pages 部署完成。
-8. 打开 你的Pages地址/version.json，确认 cacheRevision 为 2026-12-04-r9。
-9. 运行 .\验证ORT部署.ps1 -BaseUrl "你的Pages地址"，确认三行全部 PASS。
-10. 首页刷新一次，再关闭后重新打开一次；iPhone Safari 也执行一次，然后再启动主屏幕 PWA。
-11. 在“设置”中点模型“检查”；在“收录”中测试照片识别。
-12. 首页分别测试“使用当前位置”和手动输入城市查询天气。
+2. 解压 ZIP，并把全部程序文件、ai-prototypes、脚本复制到 GitHub Desktop Clone 的仓库根目录，覆盖同名文件。
+3. 保留仓库中的 models\mobileclip2-s0\vision_model.onnx；不要用本包中的占位说明覆盖或删除它。
+4. 运行 .\download-ort-runtime.ps1，准备同源 ORT 1.20.1 JS/MJS/WASM 三项资源及 manifest。
+5. 运行 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\prepare-iphone-model-shards.ps1。修复版在脚本主体中确定自身目录，并默认查找脚本同目录下的 models\mobileclip2-s0\vision_model.onnx；不在 param() 默认值中依赖 $PSScriptRoot。脚本从实际模型读取大小并计算整文件SHA-256（当前模型45,555,784字节），按4 MiB生成分片和每片SHA-256，再把实际校验值写入manifest：
+   models\mobileclip2-s0\vision_model.parts.json
+   models\mobileclip2-s0\vision_model.parts\part-000.bin ... part-010.bin
+6. 确认原始 vision_model.onnx 仍存在；电脑端继续使用它，iPhone 使用静态分片。
+7. Commit message 可填：Add iPhone static model shards
+8. Commit to main，然后 Push origin，等待 GitHub Pages 部署完成。
+9. 打开 你的Pages地址/version.json，确认 cacheRevision 为 2026-12-04-r10。
+10. 运行 .\verify-ort-deployment.ps1 -BaseUrl "你的Pages地址"。
+11. 运行 .\verify-iphone-model-shards.ps1 -BaseUrl "你的Pages地址"，确认 manifest 和全部 11 片均 PASS。
+12. 首页刷新一次，再关闭后重新打开一次；iPhone Safari 也执行一次，然后再启动主屏幕 PWA。
+13. 在“设置”点“检查”，应同时看到单文件模型、iPhone 11片分片清单、ORT三项资源正常。
+14. 在“收录”中测试拍照和相册识别；首页分别测试“使用当前位置”和手动城市天气。
 
-注意：上传时不要把最外层文件夹再套一层；仓库根目录应直接看到 index.html。不要清除 Safari 网站数据。
+PowerShell 5.1 parser 检查：
+- validate-powershell51-parser.cmd
+- validate-iphone-shards-powershell51-parser.cmd
+
+注意：上传时不要把最外层文件夹再套一层；仓库根目录应直接看到 index.html。不要清除 Safari 网站数据。Service Worker 必须绕过整个 models/mobileclip2-s0/，不得缓存或复制模型分片。

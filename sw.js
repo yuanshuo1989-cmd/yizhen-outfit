@@ -9,7 +9,7 @@
 'use strict';
 
 const APP_VERSION = '2.1.2';
-const CACHE_REVISION = '2026-12-04-r9';
+const CACHE_REVISION = '2026-12-04-r10';
 const CACHE_PREFIX = 'yizhen-outfit-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-v${APP_VERSION}-${CACHE_REVISION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-v${APP_VERSION}-${CACHE_REVISION}`;
@@ -148,11 +148,11 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
 
   const path = url.pathname.toLowerCase();
-  if (path.endsWith('/models/mobileclip2-s0/vision_model.onnx')) {
+  if (path.includes('/models/mobileclip2-s0/')) {
     // Intentionally do not call respondWith(). The browser/ONNX Runtime reads
-    // the same-origin model directly from the network. This avoids response
-    // cloning, Cache Storage quota pressure, and a second 40+ MB resident copy
-    // in iPhone Safari/PWA.
+    // the monolithic model, shard manifest, and every .bin shard directly from
+    // the network. This avoids response cloning, Cache Storage quota pressure,
+    // and a second resident model copy in iPhone Safari/PWA.
     return;
   }
   if (path.includes('/vendor/onnxruntime/')) {
