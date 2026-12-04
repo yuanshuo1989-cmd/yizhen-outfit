@@ -1,10 +1,13 @@
 {
   "name": "Yizhen Daily Outfit PWA",
   "version": "2.1.2",
-  "cacheRevision": "2026-12-04-r3",
+  "cacheRevision": "2026-12-04-r4",
   "buildDate": "2026-12-04",
   "fixes": [
-    "bounded MobileCLIP2-S0 runtime, model and inference loading with diagnostic errors",
-    "restored geolocation and manual-city weather for daily recommendations"
+    "restored 32 local MobileCLIP2-S0 clothing reference images and similarity classification",
+    "category Top 3 and reference confidence with explicit low-confidence labeling",
+    "central-subject Lab color clustering with border-background suppression and color shares",
+    "automatic naming is strictly color plus category",
+    "bounded model/runtime errors and restored weather from r3"
   ]
 }

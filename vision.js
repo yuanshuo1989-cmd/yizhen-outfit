@@ -2,7 +2,7 @@
   'use strict';
 
   const VERSION='2.1.2';
-  const BUILD='2026-12-04-r3';
+  const BUILD='2026-12-04-r4';
   const MODEL_RELATIVE='./models/mobileclip2-s0/vision_model.onnx';
   const MODEL_URL=new URL(MODEL_RELATIVE,document.baseURI).href;
   const INPUT_SIZE=256;
@@ -19,10 +19,46 @@
     {name:'jsDelivr',base:`https://cdn.jsdelivr.net/npm/onnxruntime-web@${RUNTIME_VERSION}/dist/`},
     {name:'unpkg',base:`https://unpkg.com/onnxruntime-web@${RUNTIME_VERSION}/dist/`}
   ];
+  const PROTOTYPE_CACHE_KEY='yizhen-mobileclip2-s0-prototypes-v2';
+  const PROTOTYPES=[
+    {file:'tshirt_white.webp',type:'T恤',category:'T恤',style:'休闲',season:'夏季',warmth:1},
+    {file:'tshirt_black.webp',type:'T恤',category:'T恤',style:'休闲',season:'夏季',warmth:1},
+    {file:'shirt_blue.webp',type:'衬衫',category:'衬衫',style:'通勤',season:'春秋',warmth:2},
+    {file:'shirt_white.webp',type:'衬衫',category:'衬衫',style:'通勤',season:'春秋',warmth:2},
+    {file:'blouse_cream.webp',type:'女式衬衫',category:'衬衫',style:'优雅',season:'春秋',warmth:2},
+    {file:'sweater_beige.webp',type:'针织衫',category:'针织衫',style:'简约',season:'冬季',warmth:4},
+    {file:'sweater_navy.webp',type:'高领毛衣',category:'针织衫',style:'简约',season:'冬季',warmth:4},
+    {file:'cardigan_gray.webp',type:'针织开衫',category:'针织衫',style:'休闲',season:'春秋',warmth:3},
+    {file:'hoodie_gray.webp',type:'连帽卫衣',category:'卫衣',style:'休闲',season:'春秋',warmth:3},
+    {file:'hoodie_red.webp',type:'连帽卫衣',category:'卫衣',style:'休闲',season:'春秋',warmth:3},
+    {file:'sweatshirt_green.webp',type:'卫衣',category:'卫衣',style:'运动',season:'春秋',warmth:3},
+    {file:'tank_black.webp',type:'背心',category:'上衣',style:'休闲',season:'夏季',warmth:1},
+    {file:'jacket_denim.webp',type:'牛仔夹克',category:'外套',style:'休闲',season:'春秋',warmth:3},
+    {file:'jacket_bomber.webp',type:'夹克',category:'外套',style:'休闲',season:'春秋',warmth:3},
+    {file:'trench_beige.webp',type:'风衣',category:'外套',style:'通勤',season:'春秋',warmth:3},
+    {file:'trench_navy.webp',type:'风衣',category:'外套',style:'通勤',season:'春秋',warmth:3},
+    {file:'puffer_black.webp',type:'羽绒服',category:'羽绒服',style:'休闲',season:'冬季',warmth:5},
+    {file:'puffer_white.webp',type:'羽绒服',category:'羽绒服',style:'休闲',season:'冬季',warmth:5},
+    {file:'dress_black.webp',type:'连衣裙',category:'连衣裙',style:'优雅',season:'春秋',warmth:3},
+    {file:'dress_flower.webp',type:'印花连衣裙',category:'连衣裙',style:'甜美',season:'夏季',warmth:1},
+    {file:'skirt_pleated.webp',type:'百褶裙',category:'裙子',style:'优雅',season:'春秋',warmth:2},
+    {file:'skirt_denim.webp',type:'牛仔裙',category:'裙子',style:'休闲',season:'春秋',warmth:2},
+    {file:'jeans_blue.webp',type:'牛仔裤',category:'裤子',style:'休闲',season:'四季',warmth:3},
+    {file:'trousers_black.webp',type:'西裤',category:'裤子',style:'通勤',season:'四季',warmth:2},
+    {file:'shorts_beige.webp',type:'短裤',category:'裤子',style:'休闲',season:'夏季',warmth:1},
+    {file:'leggings_black.webp',type:'打底裤',category:'裤子',style:'运动',season:'四季',warmth:2},
+    {file:'sneakers_white.webp',type:'运动鞋',category:'鞋',style:'运动',season:'四季',warmth:2},
+    {file:'boots_black.webp',type:'短靴',category:'鞋',style:'通勤',season:'冬季',warmth:3},
+    {file:'sandals_tan.webp',type:'凉鞋',category:'鞋',style:'休闲',season:'夏季',warmth:1},
+    {file:'handbag_brown.webp',type:'手提包',category:'包',style:'通勤',season:'四季',warmth:2},
+    {file:'scarf_plaid.webp',type:'围巾',category:'配饰',style:'复古',season:'冬季',warmth:4},
+    {file:'hat_beige.webp',type:'帽子',category:'配饰',style:'休闲',season:'四季',warmth:2}
+  ];
 
   let sessionPromise=null;
   let runtimePromise=null;
   let activeRuntime=null;
+  let prototypePromise=null;
   let lastStage='idle';
   let lastError=null;
 
@@ -270,35 +306,162 @@
   }
 
   function normalize(values){let sum=0;for(const v of values)sum+=v*v;const n=Math.sqrt(sum)||1;return Array.from(values,v=>v/n);}
+  function dot(a,b){let value=0;for(let i=0;i<Math.min(a.length,b.length);i++)value+=a[i]*b[i];return value;}
+  function softmax(rows,temperature=14){
+    if(!rows.length)return [];
+    const max=Math.max(...rows.map(row=>row.similarity*temperature));
+    const exps=rows.map(row=>Math.exp(row.similarity*temperature-max));
+    const total=exps.reduce((a,b)=>a+b,0)||1;
+    return rows.map((row,index)=>({...row,confidence:exps[index]/total}));
+  }
+
+  async function runEmbedding(session,source,timeout=TIMEOUTS.inference){
+    const inputName=session.inputNames[0];
+    const input=new window.ort.Tensor('float32',preprocess(source),[1,3,INPUT_SIZE,INPUT_SIZE]);
+    const outputs=await raceTimeout(
+      session.run({[inputName]:input}),
+      timeout,
+      ()=>new VisionError('INFERENCE_TIMEOUT','inference',`视觉推理超过 ${Math.round(timeout/1000)} 秒。`,{details:`input=${inputName} [1,3,256,256]；outputs=${session.outputNames.join(',')}`,remedy:'关闭其他占用内存的 Safari 标签页后重试；若仍失败，请复制诊断信息。'})
+    );
+    const output=outputs[session.outputNames[0]];
+    if(!output?.data?.length)throw new VisionError('INFERENCE_OUTPUT_EMPTY','inference','模型没有返回视觉特征。',{details:`output=${session.outputNames[0]}`});
+    return normalize(output.data);
+  }
 
   async function extractEmbedding(source,onProgress,onStatus){
     const session=await loadModel(onProgress,onStatus);
     emit(onStatus,'inference','正在执行本地视觉推理…','首次运行可能需要几十秒');
-    const inputName=session.inputNames[0];
-    const input=new window.ort.Tensor('float32',preprocess(source),[1,3,INPUT_SIZE,INPUT_SIZE]);
-    try{
-      const outputs=await raceTimeout(
-        session.run({[inputName]:input}),
-        TIMEOUTS.inference,
-        ()=>new VisionError('INFERENCE_TIMEOUT','inference','视觉推理超过 60 秒。',{details:`input=${inputName} [1,3,256,256]；outputs=${session.outputNames.join(',')}`,remedy:'关闭其他占用内存的 Safari 标签页后重试；若仍失败，请复制诊断信息。'})
-      );
-      const output=outputs[session.outputNames[0]];
-      if(!output?.data?.length)throw new VisionError('INFERENCE_OUTPUT_EMPTY','inference','模型没有返回视觉特征。',{details:`output=${session.outputNames[0]}`});
-      return normalize(output.data);
-    }catch(error){
+    try{return await runEmbedding(session,source);}
+    catch(error){
       if(error instanceof VisionError)throw error;
       throw new VisionError('INFERENCE_FAILED','inference','本地视觉推理失败。',{details:String(error?.stack||error),remedy:'请复制诊断信息；同时确认模型是指定的 MobileCLIP2-S0 vision_model.onnx。',cause:error});
     }
   }
 
+  function readPrototypeCache(){
+    try{const cached=JSON.parse(localStorage.getItem(PROTOTYPE_CACHE_KEY)||'null');if(cached?.build===BUILD&&cached?.files?.length===PROTOTYPES.length&&cached.files.every((file,index)=>file===PROTOTYPES[index].file)&&cached.vectors?.length===PROTOTYPES.length)return cached.vectors;}catch{}
+    return null;
+  }
+  function writePrototypeCache(vectors){try{localStorage.setItem(PROTOTYPE_CACHE_KEY,JSON.stringify({build:BUILD,files:PROTOTYPES.map(item=>item.file),vectors:vectors.map(vector=>vector.map(value=>Number(value.toFixed(6))))}));}catch{}}
+
+  function loadPrototypeImage(prototype){
+    return new Promise((resolve,reject)=>{
+      const image=new Image(),url=new URL(`./ai-prototypes/${prototype.file}`,document.baseURI).href;
+      const timer=setTimeout(()=>{image.src='';reject(new VisionError('PROTOTYPE_TIMEOUT','prototype-load',`参考图加载超时：${prototype.file}`,{details:url,remedy:'确认 ai-prototypes 文件夹已完整上传到 GitHub Pages。'}));},15000);
+      image.onload=()=>{clearTimeout(timer);resolve(image);};
+      image.onerror=()=>{clearTimeout(timer);reject(new VisionError('PROTOTYPE_MISSING','prototype-load',`无法加载衣物参考图：${prototype.file}`,{details:url,remedy:'请把修复包中的整个 ai-prototypes 文件夹上传到仓库根目录。'}));};
+      image.src=url;
+    });
+  }
+
+  async function getPrototypeVectors(session,onStatus){
+    if(prototypePromise)return prototypePromise;
+    prototypePromise=(async()=>{
+      const cached=readPrototypeCache();
+      if(cached){emit(onStatus,'prototype-ready','本地衣物参考库已就绪',`${PROTOTYPES.length} 张参考图（缓存）`);return cached;}
+      const vectors=[];
+      for(let index=0;index<PROTOTYPES.length;index++){
+        const prototype=PROTOTYPES[index];
+        emit(onStatus,'prototype-build','首次识别：正在建立本地衣物参考库…',`${index+1} / ${PROTOTYPES.length} · ${prototype.type}`);
+        const image=await loadPrototypeImage(prototype);
+        vectors.push(await runEmbedding(session,image,30000));
+      }
+      writePrototypeCache(vectors);return vectors;
+    })().catch(error=>{prototypePromise=null;throw error;});
+    return prototypePromise;
+  }
+
+  function classifyEmbedding(vector,prototypeVectors){
+    const categoryRows=new Map(),typeRows=new Map();
+    PROTOTYPES.forEach((prototype,index)=>{
+      const similarity=dot(vector,prototypeVectors[index]),categoryCurrent=categoryRows.get(prototype.category),typeCurrent=typeRows.get(prototype.type);
+      if(!categoryCurrent||similarity>categoryCurrent.similarity)categoryRows.set(prototype.category,{label:prototype.category,prototype,similarity});
+      if(!typeCurrent||similarity>typeCurrent.similarity)typeRows.set(prototype.type,{label:prototype.type,prototype,similarity});
+    });
+    const categories=softmax([...categoryRows.values()].sort((a,b)=>b.similarity-a.similarity)).sort((a,b)=>b.confidence-a.confidence);
+    const types=softmax([...typeRows.values()].sort((a,b)=>b.similarity-a.similarity),16).sort((a,b)=>b.confidence-a.confidence);
+    return {categories,types};
+  }
+
   function rgbToHsv(r,g,b){r/=255;g/=255;b/=255;const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;let h=0;if(d){if(max===r)h=((g-b)/d)%6;else if(max===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;if(h<0)h+=360;}return [h,max?d/max:0,max];}
-  function colorName(r,g,b){const [h,s,v]=rgbToHsv(r,g,b);if(v<.22)return '黑色';if(s<.09&&v>.88)return '白色';if(s<.12)return '灰色';if(v>.75&&s<.24)return '米白';if(h<15||h>=345)return v>.82&&s<.35?'粉色':'红色';if(h<42)return v<.55?'棕色':'橙色';if(h<70)return '黄色';if(h<165)return '绿色';if(h<255)return '蓝色';if(h<295)return '紫色';if(h<345)return '粉色';return '多色';}
+  function srgbToLinear(value){value/=255;return value<=.04045?value/12.92:Math.pow((value+.055)/1.055,2.4);}
+  function rgbToLab([r,g,b]){
+    r=srgbToLinear(r);g=srgbToLinear(g);b=srgbToLinear(b);
+    let x=(r*.4124+g*.3576+b*.1805)/.95047,y=(r*.2126+g*.7152+b*.0722),z=(r*.0193+g*.1192+b*.9505)/1.08883;
+    const f=value=>value>.008856?Math.cbrt(value):7.787*value+16/116;x=f(x);y=f(y);z=f(z);
+    return [116*y-16,500*(x-y),200*(y-z)];
+  }
+  function labDistance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);}
+  function nearestColor(lab){
+    const [lightness,a,b]=lab,chroma=Math.hypot(a,b);
+    if(lightness<18)return '黑色';
+    if(chroma<8){if(lightness>88)return '白色';if(lightness<28)return '黑色';return '灰色';}
+    if(lightness>82&&chroma<18&&b>4)return '米白';
+    if(b<-9)return a>20?'紫色':'蓝色';
+    if(a<-11)return '绿色';
+    if(a>25&&b<10)return lightness>65?'粉色':(b<0?'紫色':'红色');
+    if(a>18&&b>=10)return b>52&&lightness>58?'橙色':(lightness>68?'粉色':'红色');
+    if(b>45)return a<12?'黄色':'橙色';
+    if(lightness<48&&b>8)return '棕色';
+    if(lightness>72&&b>8)return '米白';
+    return chroma<12?'灰色':b>18?'棕色':a>8?'红色':'灰色';
+  }
+
+  function weightedClusters(samples,k){
+    if(!samples.length)return [];
+    const centroids=[samples.reduce((best,item)=>item.weight>best.weight?item:best,samples[0]).lab.slice()];
+    while(centroids.length<Math.min(k,samples.length)){
+      let best=samples[0],bestDistance=-1;
+      for(const sample of samples){const distance=Math.min(...centroids.map(c=>labDistance(sample.lab,c)))*sample.weight;if(distance>bestDistance){best=sample;bestDistance=distance;}}
+      centroids.push(best.lab.slice());
+    }
+    const assignments=new Int16Array(samples.length);
+    for(let iteration=0;iteration<8;iteration++){
+      const sums=centroids.map(()=>[0,0,0,0]);
+      samples.forEach((sample,index)=>{let winner=0,distance=Infinity;centroids.forEach((centroid,i)=>{const value=labDistance(sample.lab,centroid);if(value<distance){distance=value;winner=i;}});assignments[index]=winner;const sum=sums[winner];sum[0]+=sample.lab[0]*sample.weight;sum[1]+=sample.lab[1]*sample.weight;sum[2]+=sample.lab[2]*sample.weight;sum[3]+=sample.weight;});
+      sums.forEach((sum,index)=>{if(sum[3])centroids[index]=[sum[0]/sum[3],sum[1]/sum[3],sum[2]/sum[3]];});
+    }
+    const rows=centroids.map(lab=>({lab,weight:0,rgb:[0,0,0]}));
+    samples.forEach((sample,index)=>{const row=rows[assignments[index]];row.weight+=sample.weight;row.rgb[0]+=sample.rgb[0]*sample.weight;row.rgb[1]+=sample.rgb[1]*sample.weight;row.rgb[2]+=sample.rgb[2]*sample.weight;});
+    return rows.filter(row=>row.weight>0).map(row=>({...row,rgb:row.rgb.map(value=>Math.round(value/row.weight))})).sort((a,b)=>b.weight-a.weight);
+  }
 
   function analyzeColor(source){
-    const canvas=sourceToCanvas(source,96),data=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,96,96).data;
-    let rs=0,gs=0,bs=0,w=0;
-    for(let y=10;y<86;y+=2)for(let x=10;x<86;x+=2){const i=(y*96+x)*4,r=data[i],g=data[i+1],b=data[i+2];const max=Math.max(r,g,b),min=Math.min(r,g,b);if(max>246&&max-min<8)continue;const weight=1+(max-min)/255;rs+=r*weight;gs+=g*weight;bs+=b*weight;w+=weight;}
-    if(!w)return {name:'白色',rgb:[255,255,255]};const rgb=[Math.round(rs/w),Math.round(gs/w),Math.round(bs/w)];return {name:colorName(...rgb),rgb};
+    const size=160,canvas=sourceToCanvas(source,size),data=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,size,size).data;
+    const pixel=(x,y)=>{const i=(y*size+x)*4,rgb=[data[i],data[i+1],data[i+2]];return {rgb,lab:rgbToLab(rgb)};};
+    const border=[];
+    for(let p=5;p<size-5;p+=5)for(const [x,y] of [[p,5],[p,size-6],[5,p],[size-6,p]])border.push({...pixel(x,y),weight:1});
+    const backgroundClusters=weightedClusters(border,3);
+    const borderSpread=border.reduce((sum,item)=>sum+Math.min(...backgroundClusters.map(cluster=>labDistance(item.lab,cluster.lab))),0)/(border.length||1);
+    const backgroundThreshold=borderSpread<8?16:borderSpread<16?13:10;
+    const foreground=[],centralFallback=[];
+    let considered=0,suppressed=0;
+    for(let y=Math.round(size*.08);y<size*.92;y+=2){
+      for(let x=Math.round(size*.12);x<size*.88;x+=2){
+        const dx=(x-size*.5)/(size*.42),dy=(y-size*.5)/(size*.48),radius2=dx*dx+dy*dy;
+        if(radius2>1)continue;
+        const sample=pixel(x,y),centerWeight=Math.max(.35,1-radius2*.6),alpha=data[(y*size+x)*4+3];
+        if(alpha<180)continue;
+        considered++;
+        const backgroundDistance=Math.min(...backgroundClusters.map(cluster=>labDistance(sample.lab,cluster.lab)));
+        const weighted={...sample,weight:centerWeight*(1+Math.min(backgroundDistance,45)/90)};
+        centralFallback.push(weighted);
+        if(backgroundDistance<backgroundThreshold){suppressed++;continue;}
+        foreground.push(weighted);
+      }
+    }
+    const minimum=Math.max(80,considered*.09),used=foreground.length>=minimum?foreground:centralFallback;
+    const fallbackUsed=used===centralFallback;
+    const clusters=weightedClusters(used,5),total=clusters.reduce((sum,row)=>sum+row.weight,0)||1;
+    const merged=new Map();
+    for(const cluster of clusters){const name=nearestColor(cluster.lab),share=cluster.weight/total,current=merged.get(name)||{name,share:0,rgb:[0,0,0],rgbWeight:0};current.share+=share;current.rgb[0]+=cluster.rgb[0]*cluster.weight;current.rgb[1]+=cluster.rgb[1]*cluster.weight;current.rgb[2]+=cluster.rgb[2]*cluster.weight;current.rgbWeight+=cluster.weight;merged.set(name,current);}
+    const candidates=[...merged.values()].map(row=>({name:row.name,share:row.share,rgb:row.rgb.map(value=>Math.round(value/(row.rgbWeight||1)))})).sort((a,b)=>b.share-a.share);
+    const top=candidates[0]||{name:'多色',share:0,rgb:[128,128,128]},second=candidates[1]||{share:0};
+    const isMulti=candidates.length>=3&&top.share<.52&&second.share>.22;
+    const name=isMulti?'多色':top.name;
+    const margin=Math.max(0,top.share-second.share),subjectCoverage=considered?foreground.length/considered:0;
+    const confidence=Math.max(.18,Math.min(.97,top.share*.72+margin*.38+(fallbackUsed?0:Math.min(.12,subjectCoverage*.16))));
+    return {name,rgb:top.rgb,confidence,lowConfidence:confidence<.58,candidates:candidates.slice(0,4),subjectCoverage,backgroundSuppression:considered?suppressed/considered:0,fallbackUsed,sampling:'central-subject+border-background-suppression'};
   }
 
   function filenameCategory(filename=''){
@@ -313,13 +476,38 @@
     const avg=sat/(n||1);return avg<.18?'简约':avg>.58?'休闲':'通勤';
   }
 
+  function colorForName(color){return color==='米白'?'米白色':color;}
+
   async function recognize(source,{filename='',onProgress,onStatus}={}){
     try{
-      const color=analyzeColor(source),style=visualStyle(source);
+      emit(onStatus,'visual-analysis','正在分析中央主体颜色…','抑制边缘背景颜色');
+      const color=analyzeColor(source),visualStyleValue=visualStyle(source);
       const embedding=await extractEmbedding(source,onProgress,onStatus);
-      const category=filenameCategory(filename);
+      const session=await loadModel(onProgress,onStatus);
+      const prototypeVectors=await getPrototypeVectors(session,onStatus);
+      emit(onStatus,'classification','正在比较本地衣物参考库…',`${PROTOTYPES.length} 张参考图`);
+      const classified=classifyEmbedding(embedding,prototypeVectors);
+      let categoryCandidates=classified.categories.slice(0,3).map(row=>({label:row.label,confidence:row.confidence,similarity:row.similarity}));
+      const filenameGuess=filenameCategory(filename);
+      if(!categoryCandidates.length&&filenameGuess)categoryCandidates=[{label:filenameGuess,confidence:.35,similarity:0,source:'filename'}];
+      if(!categoryCandidates.length)throw new VisionError('CATEGORY_CLASSIFICATION_EMPTY','classification','模型已提取特征，但没有生成类别候选。',{remedy:'确认 ai-prototypes 文件夹包含 32 张参考图。'});
+      const best=categoryCandidates[0],second=categoryCandidates[1]||{confidence:0};
+      const categoryLowConfidence=best.confidence<.55||(best.confidence-second.confidence)<.10;
+      const bestType=classified.types.find(row=>row.prototype.category===best.label)||classified.types[0];
+      const prototype=bestType?.prototype||PROTOTYPES.find(item=>item.category===best.label)||{};
+      const category=best.label;
+      const name=`${colorForName(color.name)}${category}`.slice(0,40);
       lastError=null;
-      return {color:color.name,rgb:color.rgb,category,style,embeddingSize:embedding.length,model:'MobileCLIP2-S0',version:VERSION,build:BUILD};
+      return {
+        name,color:color.name,rgb:color.rgb,category,style:prototype.style||visualStyleValue,
+        season:prototype.season||'四季',warmth:prototype.warmth||3,
+        categoryConfidence:best.confidence,categoryLowConfidence,
+        categoryCandidates,
+        typeCandidates:classified.types.slice(0,5).map(row=>({label:row.label,category:row.prototype.category,confidence:row.confidence,similarity:row.similarity})),
+        colorConfidence:color.confidence,colorLowConfidence:color.lowConfidence,colorCandidates:color.candidates,
+        colorAnalysis:{subjectCoverage:color.subjectCoverage,backgroundSuppression:color.backgroundSuppression,fallbackUsed:color.fallbackUsed,sampling:color.sampling},
+        embeddingSize:embedding.length,model:'MobileCLIP2-S0+32-local-prototypes',version:VERSION,build:BUILD
+      };
     }catch(error){
       const normalized=normalizeError(error,lastStage);
       lastError=normalized;
@@ -361,5 +549,5 @@
     return [`[${d.code}] ${d.message}`,`阶段：${d.stage}`,d.details&&`详情：${d.details}`,d.remedy&&`建议：${d.remedy}`,`模型：${d.modelUrl}`,`运行时：${d.runtimeLoaded?'已加载':'未加载'} / ${d.runtimeSource}`,`版本：${d.appVersion} (${d.build})`,`在线：${d.online}`,`设备：${d.userAgent}`].filter(Boolean).join('\n');
   }
 
-  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;lastError=null;lastStage='idle';}};
+  window.YizhenVision={VERSION,BUILD,MODEL_URL,MODEL_RELATIVE,TIMEOUTS,PROTOTYPE_COUNT:PROTOTYPES.length,checkModel,loadModel,recognize,analyzeColor,modelHint,diagnostics,describeError,reset(){sessionPromise=null;prototypePromise=null;lastError=null;lastStage='idle';}};
 })();

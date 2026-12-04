@@ -97,7 +97,24 @@
         </div>
 
         <form id="clothingForm" class="card form-card">
-          <label>衣物名称<input id="nameInput" required placeholder="例如：米白色休闲针织衫"></label>
+          <div id="recognitionResults" class="recognition-results" hidden aria-live="polite">
+            <div class="recognition-results-head">
+              <strong>模型识别参考</strong>
+              <span id="recognitionConfidenceFlag" class="confidence-flag"></span>
+            </div>
+            <div class="recognition-result-grid">
+              <section>
+                <div class="result-label">类别 Top 3</div>
+                <div id="categoryCandidates" class="candidate-list"></div>
+              </section>
+              <section>
+                <div class="result-label">主体颜色候选 / 占比</div>
+                <div id="colorCandidates" class="candidate-list"></div>
+              </section>
+            </div>
+            <p id="recognitionResultNote" class="muted small"></p>
+          </div>
+          <label>衣物名称<input id="nameInput" required placeholder="例如：米白色针织衫"></label>
           <label>类别<select id="categoryInput" required><option value="">请选择</option><option>上衣</option><option>针织衫</option><option>T恤</option><option>衬衫</option><option>卫衣</option><option>外套</option><option>羽绒服</option><option>裤子</option><option>裙子</option><option>连衣裙</option><option>鞋</option><option>包</option><option>配饰</option></select></label>
           <label>颜色<select id="colorInput" required><option value="">请选择</option><option>黑色</option><option>白色</option><option>灰色</option><option>米白</option><option>棕色</option><option>红色</option><option>粉色</option><option>橙色</option><option>黄色</option><option>绿色</option><option>蓝色</option><option>紫色</option><option>多色</option></select></label>
           <div class="form-grid">

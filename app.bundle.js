@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const APP_VERSION='2.1.2',BUILD='2026-12-04-r3',DB_NAME='YizhenOutfitDB',DB_VERSION=2;
+const APP_VERSION='2.1.2',BUILD='2026-12-04-r4',DB_NAME='YizhenOutfitDB',DB_VERSION=2;
 const WEATHER_TEXT={0:'晴朗',1:'大致晴朗',2:'多云',3:'阴天',45:'有雾',48:'雾凇',51:'毛毛雨',53:'毛毛雨',55:'较强毛毛雨',56:'冻毛雨',57:'强冻毛雨',61:'小雨',63:'中雨',65:'大雨',66:'冻雨',67:'强冻雨',71:'小雪',73:'中雪',75:'大雪',77:'米雪',80:'阵雨',81:'较强阵雨',82:'强阵雨',85:'阵雪',86:'强阵雪',95:'雷雨',96:'雷雨伴冰雹',99:'强雷雨伴冰雹'};
 const WET_CODES=new Set([51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99]);
 let db,currentPhoto='',currentFile=null,toastTimer,weather=null,lastRecognitionError=null;
@@ -26,14 +26,34 @@ function applyRules(category){const winter=['羽绒服','外套','针织衫'],su
 
 function recognitionStage({stage,message,detail}){
   const progress={
+    'visual-analysis':4,
     'runtime-script':8,
     'model-fetch':12,
     'model-validate':78,
     'session-create':82,
-    'ready':91,
-    'inference':94
+    'ready':90,
+    'inference':92,
+    'prototype-build':96,
+    'prototype-ready':98,
+    'classification':99
   }[stage]||5;
   setProgress(progress,message||'正在识别衣物…',detail||'');
+}
+
+function percent(value){return `${Math.round(Math.max(0,Math.min(1,Number(value)||0))*100)}%`;}
+function swatch(rgb){return Array.isArray(rgb)?`rgb(${rgb.map(value=>Math.round(value)).join(',')})`:'#aaa';}
+function colorForName(color){return color==='米白'?'米白色':color;}
+function renderRecognitionResults(result){
+  const categoryRows=(result.categoryCandidates||[]).slice(0,3),colorRows=(result.colorCandidates||[]).slice(0,4);
+  $('#categoryCandidates').innerHTML=categoryRows.map((item,index)=>`<div class="candidate-row ${index===0&&result.categoryLowConfidence?'low-confidence-row':''}"><span class="candidate-name">${index+1}. ${esc(item.label)}</span><span class="candidate-value">${percent(item.confidence)}</span><span class="candidate-bar"><i style="width:${percent(item.confidence)}"></i></span></div>`).join('');
+  $('#colorCandidates').innerHTML=colorRows.map((item,index)=>`<div class="candidate-row ${index===0&&result.colorLowConfidence?'low-confidence-row':''}"><span class="candidate-name"><i class="color-swatch" style="background:${swatch(item.rgb)}"></i>${esc(item.name)}</span><span class="candidate-value">${percent(item.share)}</span><span class="candidate-bar"><i style="width:${percent(item.share)}"></i></span></div>`).join('');
+  const low=result.categoryLowConfidence||result.colorLowConfidence,flag=$('#recognitionConfidenceFlag');
+  flag.textContent=low?'低置信度 · 请核对':'置信度较高 · 仍可修改';flag.className=`confidence-flag ${low?'low':'good'}`;
+  const categoryText=`类别 ${esc(result.category)}：${percent(result.categoryConfidence)}`;
+  const colorText=`颜色 ${esc(result.color)}：${percent(result.colorConfidence)}`;
+  const suppression=Math.round((result.colorAnalysis?.backgroundSuppression||0)*100);
+  $('#recognitionResultNote').textContent=`${categoryText}；${colorText}。颜色仅采样中央主体并抑制了约 ${suppression}% 的背景候选。以上为参考置信度，不是确定结论；可直接修改下方字段。`;
+  $('#recognitionResults').hidden=false;
 }
 
 async function handlePhoto(file){
@@ -44,12 +64,13 @@ async function handlePhoto(file){
   $('#retryModelBtn').hidden=true;
   $('#progressBar').style.background='';
   setRecognitionDiagnostic('');
+  $('#recognitionResults').hidden=true;
   try{
     setProgress(3,'正在读取照片…','照片只在当前设备处理');
     currentPhoto=await compressImage(file);
     $('#photoPreview').src=currentPhoto;$('#photoPreview').hidden=false;$('#photoPlaceholder').hidden=true;
     const img=await loadImage(currentPhoto);
-    const basic=YizhenVision.analyzeColor(img);$('#colorInput').value=basic.name;if(!$('#nameInput').value)$('#nameInput').value=`${basic.name}衣物`;
+    const basic=YizhenVision.analyzeColor(img);$('#colorInput').value=basic.name;if(!$('#nameInput').value)$('#nameInput').value=`${colorForName(basic.name)}衣物`;
     setProgress(5,'正在识别衣物…','检查本地识图运行时');
     const result=await YizhenVision.recognize(img,{
       filename:file.name,
@@ -61,10 +82,18 @@ async function handlePhoto(file){
         setProgress(p,'正在从本站加载模型…',expected?`${downloaded} / ${expected} MB`:`已接收 ${downloaded} MB（服务器未提供总大小）`);
       }
     });
-    setProgress(100,'识别完成','MobileCLIP2-S0 已完成本地视觉推理，请检查并修改预填结果。');
+    const low=result.categoryLowConfidence||result.colorLowConfidence;
+    setProgress(100,'识别完成',low?'存在低置信度结果，已明确标注；请核对并可直接修改。':'MobileCLIP2-S0 与本地参考库已完成识别，请检查预填结果。');
     $('#colorInput').value=result.color||basic.name;$('#styleInput').value=result.style||'休闲';
-    if(result.category){$('#categoryInput').value=result.category;$('#nameInput').value=`${result.color}${result.category}`;applyRules(result.category);}
-    toast('识别完成，请确认预填信息');
+    if(result.category){
+      $('#categoryInput').value=result.category;
+      $('#nameInput').value=result.name||`${colorForName(result.color||basic.name)}${result.category}`;
+      $('#seasonInput').value=result.season||$('#seasonInput').value;
+      $('#warmthInput').value=String(result.warmth||$('#warmthInput').value||3);
+      $('#warmthValue').textContent=`${$('#warmthInput').value}/5`;
+    }
+    renderRecognitionResults(result);
+    toast(low?'识别完成；低置信度字段请手动核对':'识别完成，请确认预填信息');
   }catch(error){
     console.error(error);
     lastRecognitionError=error;
@@ -92,7 +121,7 @@ function bindPhoto(){
   });
 }
 
-function resetForm(){$('#clothingForm').reset();$('#warmthInput').value=3;$('#warmthValue').textContent='3/5';currentPhoto='';currentFile=null;lastRecognitionError=null;$('#photoPreview').hidden=true;$('#photoPreview').removeAttribute('src');$('#photoPlaceholder').hidden=false;$('#recognitionPanel').hidden=true;$('#progressBar').style.width='0';$('#progressBar').style.background='';$('#cameraInput').value='';$('#galleryInput').value='';setRecognitionDiagnostic('');}
+function resetForm(){$('#clothingForm').reset();$('#warmthInput').value=3;$('#warmthValue').textContent='3/5';currentPhoto='';currentFile=null;lastRecognitionError=null;$('#photoPreview').hidden=true;$('#photoPreview').removeAttribute('src');$('#photoPlaceholder').hidden=false;$('#recognitionPanel').hidden=true;$('#recognitionResults').hidden=true;$('#categoryCandidates').innerHTML='';$('#colorCandidates').innerHTML='';$('#progressBar').style.width='0';$('#progressBar').style.background='';$('#cameraInput').value='';$('#galleryInput').value='';setRecognitionDiagnostic('');}
 function bindForm(){$('#warmthInput').addEventListener('input',e=>$('#warmthValue').textContent=`${e.target.value}/5`);$('#categoryInput').addEventListener('change',e=>applyRules(e.target.value));$('#clothingForm').addEventListener('submit',async e=>{e.preventDefault();if(!currentPhoto){toast('请先拍照或选择一张照片');return;}const item={id:`cloth-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,name:$('#nameInput').value.trim(),category:$('#categoryInput').value,color:$('#colorInput').value,style:$('#styleInput').value,season:$('#seasonInput').value,warmth:Number($('#warmthInput').value),notes:$('#notesInput').value.trim(),photo:currentPhoto,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),sourceVersion:APP_VERSION};await put('clothes',item);resetForm();toast('已保存到衣橱');showView('wardrobe');});}
 
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}

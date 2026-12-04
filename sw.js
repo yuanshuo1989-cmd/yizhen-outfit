@@ -9,12 +9,21 @@
 'use strict';
 
 const APP_VERSION = '2.1.2';
-const CACHE_REVISION = '2026-12-04-r3';
+const CACHE_REVISION = '2026-12-04-r4';
 const CACHE_PREFIX = 'yizhen-outfit-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-v${APP_VERSION}-${CACHE_REVISION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-v${APP_VERSION}-${CACHE_REVISION}`;
 const MODEL_CACHE = `${CACHE_PREFIX}model-v${APP_VERSION}`;
 const CURRENT_CACHES = new Set([SHELL_CACHE, RUNTIME_CACHE, MODEL_CACHE]);
+const PROTOTYPE_FILES = [
+  'blouse_cream.webp','boots_black.webp','cardigan_gray.webp','dress_black.webp','dress_flower.webp',
+  'handbag_brown.webp','hat_beige.webp','hoodie_gray.webp','hoodie_red.webp','jacket_bomber.webp',
+  'jacket_denim.webp','jeans_blue.webp','leggings_black.webp','puffer_black.webp','puffer_white.webp',
+  'sandals_tan.webp','scarf_plaid.webp','shirt_blue.webp','shirt_white.webp','shorts_beige.webp',
+  'skirt_denim.webp','skirt_pleated.webp','sneakers_white.webp','sweater_beige.webp','sweater_navy.webp',
+  'sweatshirt_green.webp','tank_black.webp','trench_beige.webp','trench_navy.webp','trousers_black.webp',
+  'tshirt_black.webp','tshirt_white.webp'
+];
 
 // Keep the install small and reliable. The 45+ MB ONNX model is deliberately
 // excluded and is cached only after the recognition code requests it.
@@ -27,7 +36,8 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './version.json',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  ...PROTOTYPE_FILES.map((file) => `./ai-prototypes/${file}`)
 ];
 
 const scopeUrl = (relativePath) => new URL(relativePath, self.registration.scope).href;
