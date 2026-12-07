@@ -2,7 +2,8 @@
   'use strict';
 
   const MODEL_URL = './models/mobileclip2-s0/vision_model.onnx';
-  const ORT_URL = './vendor/onnxruntime/ort.min.js';
+  const ORT_BASE_URL = new URL('./vendor/onnxruntime/', document.baseURI).href;
+  const ORT_URL = new URL('ort.min.js', ORT_BASE_URL).href;
   const PROTOTYPE_MANIFEST = './ai-prototypes/manifest.json';
   const CACHE_KEY = 'yizhen-v22-prototype-embeddings';
   const PALETTE = [
@@ -129,7 +130,7 @@
     sessionPromise = (async()=>{
       progress(cb,'正在加载桌面识别运行时…',8);
       const ort=await ensureOrt();
-      ort.env.wasm.wasmPaths='./vendor/onnxruntime/'; ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||2);
+      ort.env.wasm.wasmPaths=ORT_BASE_URL; ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||2);
       ort.env.wasm.simd=true;
       progress(cb,'正在从本站加载 vision_model.onnx…',18);
       try { return await ort.InferenceSession.create(MODEL_URL,{executionProviders:['wasm'],graphOptimizationLevel:'all'}); }
