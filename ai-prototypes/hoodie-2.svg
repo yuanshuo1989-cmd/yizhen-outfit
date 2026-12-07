@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
-<rect width="360" height="360" fill="#f5f1ed"/><ellipse cx="180" cy="328" rx="116" ry="12" fill="#dfd7d0"/>
-<g fill="#657b91" stroke="#314152" stroke-width="7" stroke-linejoin="round"><style>.line{fill:none;stroke:#9eb1c0;stroke-width:6;stroke-linecap:round}.cut{fill:#f5f1ed;stroke:#314152}</style><path d="M96 86 138 60q42-48 84 0l42 26-22 62-25-13v177H115V135l-25 13z"/><path class="line" d="M145 71q35 52 70 0M148 225h64M180 98v42"/></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 312"><rect width="312" height="312" rx="24" fill="#f3efeb"/><g fill="#5d738f" stroke="#34465f" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"><path d="M72 66l43-21c8-31 74-31 82 0l43 21 22 72-41 14-18-50v132H109V102l-18 50-41-14z"/><path d="M116 48q40 48 80 0M156 80v90" fill="none"/></g><text x="156" y="292" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="700" fill="#493a35">HOODIE</text></svg>

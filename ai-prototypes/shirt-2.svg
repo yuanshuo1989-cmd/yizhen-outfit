@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
-<rect width="360" height="360" fill="#f5f1ed"/><ellipse cx="180" cy="328" rx="116" ry="12" fill="#dfd7d0"/>
-<g fill="#657b91" stroke="#314152" stroke-width="7" stroke-linejoin="round"><style>.line{fill:none;stroke:#9eb1c0;stroke-width:6;stroke-linecap:round}.cut{fill:#f5f1ed;stroke:#314152}</style><path d="M102 72 148 48l32 34 32-34 46 24-22 58-24-12v194H124V118l-24 12-22-58z"/><path class="line" d="M180 82v230M149 48l31 34 32-34M166 120h28M166 160h28"/></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 312"><rect width="312" height="312" rx="24" fill="#f3efeb"/><g fill="#5d738f" stroke="#34465f" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"><path d="M78 60l44-22 34 28 34-28 44 22 21 58-39 16-18-33v132H114V101l-18 33-39-16z"/><path d="M156 66v167M122 38l34 28 34-28M150 94h12" fill="none"/></g><text x="156" y="292" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="700" fill="#493a35">BUTTON SHIRT</text></svg>

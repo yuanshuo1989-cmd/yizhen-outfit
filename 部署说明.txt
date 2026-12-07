@@ -1,0 +1,40 @@
+衣臻 v2.2.1 iPhone 轻量识别完整程序包
+========================================
+
+这是完整程序包，不是补丁包；不需要 Python。
+
+一、直接部署（GitHub 网页）
+1. 解压 ZIP。
+2. 进入解压后的文件夹，把“里面的全部内容”上传到 yizhen-outfit 仓库根目录。
+3. GitHub 网页上传同名文件时按提示覆盖。
+4. 不要删除仓库里桌面端仍需要的现有文件：
+   models/mobileclip2-s0/vision_model.onnx
+   vendor/onnxruntime/ort.min.js
+   vendor/onnxruntime/ort-wasm-simd-threaded.mjs
+   vendor/onnxruntime/ort-wasm-simd-threaded.wasm
+5. 等待 GitHub Pages 发布完成。
+6. 打开 /version.json，确认：
+   version = 2.2.1
+   cacheRevision = 2026-12-07-v2.2.1-iphone-lite-full
+
+二、如果桌面 AI 的 ORT 三个文件不存在
+双击“安装桌面AI运行库.cmd”。该脚本只使用 Windows 自带 PowerShell，不需要 Python。
+完成后把 vendor 文件夹一并上传。
+
+三、模型文件
+本 ZIP 不重复包含 40+ MB 的 vision_model.onnx，以免每次重新上传。
+桌面端继续使用仓库中现有的模型；iPhone 完全不会请求该模型。
+
+四、iPhone 首次更新
+1. 先用 Safari 打开网站并刷新一次。
+2. 如果使用主屏幕 PWA，请完全关闭后再打开。
+3. iPhone 设置页应显示“iPhone/iPad 轻量识别”。
+4. iPhone 的模型/ORT 网络检查会显示“已跳过（这是预期行为）”。
+
+五、桌面端
+桌面浏览器会使用 vision_model.onnx、ONNX Runtime 和包内 32 张参考图。
+首次识别需要建立参考图向量缓存，会比后续识别慢。
+
+六、数据兼容
+导入导出格式为 formatVersion 2。桌面和 iPhone 可互相导入。
+更新前建议先在设置中导出一份 JSON 备份。

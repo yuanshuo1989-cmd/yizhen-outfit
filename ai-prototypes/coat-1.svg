@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
-<rect width="360" height="360" fill="#f5f1ed"/><ellipse cx="180" cy="328" rx="116" ry="12" fill="#dfd7d0"/>
-<g fill="#9e7661" stroke="#4f392f" stroke-width="7" stroke-linejoin="round"><style>.line{fill:none;stroke:#c9aa94;stroke-width:6;stroke-linecap:round}.cut{fill:#f5f1ed;stroke:#4f392f}</style><path d="M100 70 145 44h70l45 26-18 68-28-14v188H126V124l-28 14-18-68z"/><path class="line" d="M180 70v242M145 44l35 26 35-26M139 160h28M193 160h28"/></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 312"><rect width="312" height="312" rx="24" fill="#f3efeb"/><g fill="#9b6755" stroke="#6d3d31" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"><path d="M86 52l42-18 28 27 28-27 42 18 31 80-39 16-21-47 19 157H96l19-157-21 47-39-16z"/><path d="M156 62v196M128 34l28 28 28-28" fill="none"/></g><text x="156" y="292" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="700" fill="#493a35">LONG COAT</text></svg>

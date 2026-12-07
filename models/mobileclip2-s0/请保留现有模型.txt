@@ -1,0 +1,5 @@
+桌面端模型应位于：
+models/mobileclip2-s0/vision_model.onnx
+
+iPhone/iPad 不会访问此文件。
+本完整程序包不重复携带 40+ MB 模型，请保留 GitHub 仓库中已有的模型文件。

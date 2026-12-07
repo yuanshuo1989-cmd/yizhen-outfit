@@ -1,16 +1,15 @@
 {
-  "name": "Yizhen的每天穿搭",
-  "short_name": "Yizhen穿搭",
-  "description": "本地优先的智能衣橱与穿搭助手",
-  "id": "./",
-  "start_url": "./",
+  "name": "衣臻 · 每日穿搭",
+  "short_name": "衣臻",
+  "description": "天气驱动的本地衣橱与穿搭助手",
+  "lang": "zh-CN",
+  "start_url": "./?source=pwa",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f6f1ed",
-  "theme_color": "#95665d",
-  "lang": "zh-CN",
+  "theme_color": "#8e4c3b",
   "icons": [
-    {"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
-    {"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+    {"src":"icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
+    {"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
   ]
 }

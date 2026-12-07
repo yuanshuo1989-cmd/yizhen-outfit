@@ -1,0 +1,6 @@
+桌面端需要以下三个文件：
+ort.min.js
+ort-wasm-simd-threaded.mjs
+ort-wasm-simd-threaded.wasm
+
+如果 GitHub 仓库中已有，请保留。若本地没有，可双击包根目录的“安装桌面AI运行库.cmd”；不需要 Python。

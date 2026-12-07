@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
-<rect width="360" height="360" fill="#f5f1ed"/><ellipse cx="180" cy="328" rx="116" ry="12" fill="#dfd7d0"/>
-<g fill="#9e7661" stroke="#4f392f" stroke-width="7" stroke-linejoin="round"><style>.line{fill:none;stroke:#c9aa94;stroke-width:6;stroke-linecap:round}.cut{fill:#f5f1ed;stroke:#4f392f}</style><path d="M66 200q45 8 77-48l32 25 91 28q24 9 27 36H66q-18-15 0-41z"/><path class="line" d="m151 169 26 36m-8-26 40 14M70 224h215"/></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 312"><rect width="312" height="312" rx="24" fill="#f3efeb"/><g fill="#9b6755" stroke="#6d3d31" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"><path d="M49 145q46 5 75-54h38q15 51 99 60l12 45q-97 20-216 0z"/><path d="M119 111l53 48M102 128l50 44M59 190h209" fill="none"/></g><text x="156" y="292" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="700" fill="#493a35">SNEAKER</text></svg>

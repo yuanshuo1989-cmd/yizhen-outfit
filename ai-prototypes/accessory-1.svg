@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
-<rect width="360" height="360" fill="#f5f1ed"/><ellipse cx="180" cy="328" rx="116" ry="12" fill="#dfd7d0"/>
-<g fill="#9e7661" stroke="#4f392f" stroke-width="7" stroke-linejoin="round"><style>.line{fill:none;stroke:#c9aa94;stroke-width:6;stroke-linecap:round}.cut{fill:#f5f1ed;stroke:#4f392f}</style><circle cx="180" cy="180" r="92"/><circle class="cut" cx="180" cy="180" r="48"/><path class="line" d="M180 88v184M88 180h184"/></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 312"><rect width="312" height="312" rx="24" fill="#f3efeb"/><g fill="#9b6755" stroke="#6d3d31" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"><path d="M110 44q46 20 92 0l-17 98 43 101-54 19-18-83-18 83-54-19 43-101z"/><path d="M111 45q45 49 90 0" fill="none"/></g><text x="156" y="292" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="700" fill="#493a35">ACCESSORY SCARF</text></svg>
