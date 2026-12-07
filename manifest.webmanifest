@@ -1,1 +1,16 @@
-{"name":"一真 · 每日穿搭","short_name":"一真","start_url":"./","display":"standalone","background_color":"#eee8e2","theme_color":"#eee8e2","icons":[{"src":"icons/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{
+  "name": "Yizhen的每天穿搭",
+  "short_name": "Yizhen穿搭",
+  "description": "本地优先的智能衣橱与穿搭助手",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f1ed",
+  "theme_color": "#95665d",
+  "lang": "zh-CN",
+  "icons": [
+    {"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
+    {"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

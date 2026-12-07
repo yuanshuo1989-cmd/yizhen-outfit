@@ -1,0 +1,16 @@
+v2.2.1（2026-12-07，不含模型/分片）部署步骤
+
+1. 在当前 App“设置”中导出 JSON 备份。
+2. 解压 ZIP，把全部内容复制到 GitHub Desktop clone 的仓库根目录，覆盖同名程序文件；根目录应直接看到 index.html。
+3. 保留仓库中 models\mobileclip2-s0\vision_model.onnx、现有 BMP 分片和 vendor\onnxruntime\ 三项资源。
+4. 如果模型或分片有变化，运行 prepare-iphone-model-shards.ps1；否则不需要重新生成。
+5. Commit message 可填：Update Yizhen Outfit to v2.2.1。
+6. Commit to main 并 Push origin，等待 GitHub Pages 部署完成。
+7. 打开 你的Pages地址/version.json，确认 version=2.2.1 且 cacheRevision=2026-12-07-v2.2.1。
+8. 可运行 verify-ort-deployment.ps1 和 verify-iphone-model-shards.ps1 验证原有资源。
+9. 首页刷新一次并关闭重开；iPhone Safari 和主屏幕 PWA 也各关闭重开一次。
+10. 在“设置”点“检查”，确认单文件模型、iPhone 分片和 ORT 三项资源正常。
+11. 在“收录”测试：桌面识别主体聚焦；类别/主要颜色下拉修正；衣物名称实时自动更新。
+12. 检查天气、衣柜、评分、拍照/相册和导入导出仍正常。
+
+注意：不要清除 Safari 网站数据；不要删除 vision_model.onnx；不要把最外层文件夹再上传成子目录。

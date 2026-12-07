@@ -1,1 +1,15 @@
-{"version":"2.2","cacheRevision":"2026-12-07-v2.2-ortmap","recognition":{"desktop":"vision_model.onnx","iphone":"lightweight-v2.2"},"backupFormat":2}
+{
+  "name": "Yizhen Daily Outfit PWA",
+  "version": "2.2.1",
+  "cacheRevision": "2026-12-07-v2.2.1",
+  "buildDate": "2026-12-07",
+  "fixes": [
+    "desktop recognition keeps vision_model.onnx and now crops the central garment envelope before category/style inference",
+    "desktop foreground preprocessing estimates border background colors and fades matching pixels to white",
+    "main color is a select field on desktop and iPhone",
+    "clothing name is read-only and updates immediately from selected category and main color",
+    "multi-color names keep the existing significance thresholds and 类别（偏颜色） format",
+    "iPhone model loading and low-memory recognition path remain unchanged",
+    "weather, wardrobe, ratings, photo/gallery, import/export and IndexedDB compatibility remain unchanged"
+  ]
+}
