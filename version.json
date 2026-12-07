@@ -1,1 +1,1 @@
-{"version":"2.2","cacheRevision":"2026-12-07-v2.2","recognition":{"desktop":"vision_model.onnx","iphone":"lightweight-v2.2"},"backupFormat":2}
+{"version":"2.2","cacheRevision":"2026-12-07-v2.2-ortmap","recognition":{"desktop":"vision_model.onnx","iphone":"lightweight-v2.2"},"backupFormat":2}

@@ -20,8 +20,9 @@ D. 确认下面 4 个文件存在：
    vendor\onnxruntime\ort.min.js
    vendor\onnxruntime\ort-wasm-simd-threaded.mjs
    vendor\onnxruntime\ort-wasm-simd-threaded.wasm
-E. 上传本目录全部内容到 GitHub Pages 仓库根目录；若模型已在线，不需要通过网页重新上传 40+ MB 模型。
-F. 发布后打开 /version.json，应看到 version 为 2.2。
+E. 上传“本目录里面的全部内容”到 GitHub Pages 仓库根目录，不要把外层文件夹再套一层；若模型已在线，不需要通过网页重新上传 40+ MB 模型。
+F. 发布后打开 /version.json，应看到 version 为 2.2，cacheRevision 为 2026-12-07-v2.2-ortmap。
+G. 首次验证可打开：https://yuanshuo1989-cmd.github.io/yizhen-outfit/?v=2.2-ortmap-20261207
 
 升级前
 ------
@@ -35,3 +36,14 @@ F. 发布后打开 /version.json，应看到 version 为 2.2。
 ----
 桌面：设置 -> 检查识图引擎，应显示“桌面 ONNX Session 已就绪”。
 iPhone：设置 -> 检查识图引擎，应显示“iPhone 轻量模式不会下载或初始化 ONNX 模型”。
+
+桌面浏览器控制台输入：
+YizhenVision.ORT_RUNTIME_URLS
+
+在本仓库的 GitHub Pages 地址上必须严格显示：
+base:   https://yuanshuo1989-cmd.github.io/yizhen-outfit/vendor/onnxruntime/
+script: https://yuanshuo1989-cmd.github.io/yizhen-outfit/vendor/onnxruntime/ort.min.js
+mjs:    https://yuanshuo1989-cmd.github.io/yizhen-outfit/vendor/onnxruntime/ort-wasm-simd-threaded.mjs
+wasm:   https://yuanshuo1989-cmd.github.io/yizhen-outfit/vendor/onnxruntime/ort-wasm-simd-threaded.wasm
+
+任一 URL 都不应包含两次 vendor/onnxruntime。

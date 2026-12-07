@@ -2,8 +2,21 @@
   'use strict';
 
   const MODEL_URL = './models/mobileclip2-s0/vision_model.onnx';
-  const ORT_BASE_URL = new URL('./vendor/onnxruntime/', document.baseURI).href;
+  // Anchor ORT assets to vision.js itself, not to document.baseURI. This keeps
+  // the app root stable even if the document URL/base changes on GitHub Pages.
+  const VISION_SCRIPT_URL = document.currentScript && document.currentScript.src
+    ? new URL(document.currentScript.src, location.href)
+    : new URL('./vision.js', location.href);
+  const APP_BASE_URL = new URL('./', VISION_SCRIPT_URL).href;
+  const ORT_BASE_URL = new URL('vendor/onnxruntime/', APP_BASE_URL).href;
   const ORT_URL = new URL('ort.min.js', ORT_BASE_URL).href;
+  // ONNX Runtime Web 1.20.1 accepts exact per-file mappings. Do not pass a
+  // directory prefix here: exact URLs prevent ORT from appending the vendor
+  // path a second time during the dynamic MJS import or WASM locateFile call.
+  const ORT_WASM_PATHS = Object.freeze({
+    mjs: new URL('ort-wasm-simd-threaded.mjs', ORT_BASE_URL).href,
+    wasm: new URL('ort-wasm-simd-threaded.wasm', ORT_BASE_URL).href
+  });
   const PROTOTYPE_MANIFEST = './ai-prototypes/manifest.json';
   const CACHE_KEY = 'yizhen-v22-prototype-embeddings';
   const PALETTE = [
@@ -130,7 +143,7 @@
     sessionPromise = (async()=>{
       progress(cb,'正在加载桌面识别运行时…',8);
       const ort=await ensureOrt();
-      ort.env.wasm.wasmPaths=ORT_BASE_URL; ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||2);
+      ort.env.wasm.wasmPaths=ORT_WASM_PATHS; ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||2);
       ort.env.wasm.simd=true;
       progress(cb,'正在从本站加载 vision_model.onnx…',18);
       try { return await ort.InferenceSession.create(MODEL_URL,{executionProviders:['wasm'],graphOptimizationLevel:'all'}); }
@@ -204,5 +217,5 @@
     const started=performance.now();await getSession();return {ok:true,mode:'desktop-onnx',message:`桌面 ONNX Session 已就绪（${Math.round(performance.now()-started)} ms）。`};
   }
 
-  root.YizhenVision={recognize,checkDesktopModel,isIPhone,MODEL_URL};
+  root.YizhenVision={recognize,checkDesktopModel,isIPhone,MODEL_URL,ORT_RUNTIME_URLS:Object.freeze({base:ORT_BASE_URL,script:ORT_URL,...ORT_WASM_PATHS})};
 })(globalThis);
