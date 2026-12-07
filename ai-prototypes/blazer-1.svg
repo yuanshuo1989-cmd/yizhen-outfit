@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
+<rect width="360" height="360" fill="#f5f1ed"/><ellipse cx="180" cy="328" rx="116" ry="12" fill="#dfd7d0"/>
+<g fill="#9e7661" stroke="#4f392f" stroke-width="7" stroke-linejoin="round"><style>.line{fill:none;stroke:#c9aa94;stroke-width:6;stroke-linecap:round}.cut{fill:#f5f1ed;stroke:#4f392f}</style><path d="M104 68 146 44h68l42 24-16 68-27-12v188H127V124l-27 12-16-68z"/><path class="line" d="M147 44l33 84 34-84M180 128v184M143 178h25M197 178h22"/></g>
+</svg>

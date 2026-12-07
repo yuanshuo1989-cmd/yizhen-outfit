@@ -1,0 +1,11 @@
+const assert=require('assert');
+const B=require('../backup.js');
+const iphoneOld={settings:{weatherCity:'北京'},items:[{uuid:'a',title:'旧版衬衫',type:'shirt',mainColor:'蓝',photoData:'data:image/jpeg;base64,AA==',isDirty:true,occasion:'日常通勤'}]};
+const desktopOld={data:{wardrobe:[{id:'b',name:'长裤（偏黑色）',category:'长裤',color:'黑',imageData:'data:image/png;base64,AA=='}],history:[{date:'2026-12-01'}]}};
+const direct=[{name:'T恤',category:'T恤',color:'白'}];
+const a=B.importBackup(iphoneOld); assert.equal(a.settings.city,'北京');assert.equal(a.wardrobe[0].category,'衬衫');assert.equal(a.wardrobe[0].dirty,true);
+const b=B.importBackup(desktopOld); assert.equal(b.wardrobe[0].id,'b');assert.equal(b.history.length,1);
+const c=B.importBackup(direct); assert.equal(c.wardrobe[0].name,'T恤');
+const exported=B.exportBackup(a);assert.equal(exported.schema,'yizhen-outfit-backup');assert.equal(exported.formatVersion,2);assert.equal(B.importBackup(exported).wardrobe.length,1);
+const merged=B.mergeState(b,a,'merge');assert.equal(merged.wardrobe.length,2);
+console.log('backup compatibility: PASS');

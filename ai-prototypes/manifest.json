@@ -1,0 +1,133 @@
+{
+  "version": "2.2",
+  "items": [
+    {
+      "category": "T恤",
+      "file": "tshirt-1.svg"
+    },
+    {
+      "category": "T恤",
+      "file": "tshirt-2.svg"
+    },
+    {
+      "category": "衬衫",
+      "file": "shirt-1.svg"
+    },
+    {
+      "category": "衬衫",
+      "file": "shirt-2.svg"
+    },
+    {
+      "category": "针织衫",
+      "file": "sweater-1.svg"
+    },
+    {
+      "category": "针织衫",
+      "file": "sweater-2.svg"
+    },
+    {
+      "category": "卫衣",
+      "file": "hoodie-1.svg"
+    },
+    {
+      "category": "卫衣",
+      "file": "hoodie-2.svg"
+    },
+    {
+      "category": "外套",
+      "file": "coat-1.svg"
+    },
+    {
+      "category": "外套",
+      "file": "coat-2.svg"
+    },
+    {
+      "category": "西装",
+      "file": "blazer-1.svg"
+    },
+    {
+      "category": "西装",
+      "file": "blazer-2.svg"
+    },
+    {
+      "category": "连衣裙",
+      "file": "dress-1.svg"
+    },
+    {
+      "category": "连衣裙",
+      "file": "dress-2.svg"
+    },
+    {
+      "category": "半身裙",
+      "file": "skirt-1.svg"
+    },
+    {
+      "category": "半身裙",
+      "file": "skirt-2.svg"
+    },
+    {
+      "category": "长裤",
+      "file": "pants-1.svg"
+    },
+    {
+      "category": "长裤",
+      "file": "pants-2.svg"
+    },
+    {
+      "category": "短裤",
+      "file": "shorts-1.svg"
+    },
+    {
+      "category": "短裤",
+      "file": "shorts-2.svg"
+    },
+    {
+      "category": "运动鞋",
+      "file": "sneaker-1.svg"
+    },
+    {
+      "category": "运动鞋",
+      "file": "sneaker-2.svg"
+    },
+    {
+      "category": "皮鞋",
+      "file": "dress-shoe-1.svg"
+    },
+    {
+      "category": "皮鞋",
+      "file": "dress-shoe-2.svg"
+    },
+    {
+      "category": "靴子",
+      "file": "boots-1.svg"
+    },
+    {
+      "category": "靴子",
+      "file": "boots-2.svg"
+    },
+    {
+      "category": "凉鞋",
+      "file": "sandals-1.svg"
+    },
+    {
+      "category": "凉鞋",
+      "file": "sandals-2.svg"
+    },
+    {
+      "category": "包",
+      "file": "bag-1.svg"
+    },
+    {
+      "category": "包",
+      "file": "bag-2.svg"
+    },
+    {
+      "category": "配饰",
+      "file": "accessory-1.svg"
+    },
+    {
+      "category": "配饰",
+      "file": "accessory-2.svg"
+    }
+  ]
+}

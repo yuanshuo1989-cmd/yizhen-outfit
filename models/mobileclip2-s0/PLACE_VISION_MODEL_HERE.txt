@@ -1,0 +1,5 @@
+Desktop recognition expects this file in the same folder:
+
+vision_model.onnx
+
+Do not rename the model. iPhone v2.2 does not request or initialize this file.

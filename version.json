@@ -1,15 +1,1 @@
-{
-  "name": "Yizhen Daily Outfit PWA",
-  "version": "2.1.2",
-  "cacheRevision": "2026-12-04-r10",
-  "buildDate": "2026-12-04",
-  "fixes": [
-    "keeps the working desktop r5 monolithic vision_model.onnx loading path unchanged",
-    "adds an iPhone-first static shard manifest and sequential 4 MiB part loader for GitHub Pages gzip response failures",
-    "verifies manifest format, exact model bytes/hash, ordered part sizes and per-part SHA-256 before ONNX initialization",
-    "separates shard transport/assembly errors from post-assembly WASM_RUNTIME_FAILED diagnostics",
-    "Service Worker bypasses the complete models/mobileclip2-s0 directory and never clones or caches model parts",
-    "includes ASCII CRLF Windows PowerShell 5.1 shard generation and deployment verification scripts",
-    "model algorithm, 32 references, category/color/naming, weather, wardrobe, ratings, backup and photo UI remain unchanged"
-  ]
-}
+{"version":"2.2","cacheRevision":"2026-12-07-v2.2","recognition":{"desktop":"vision_model.onnx","iphone":"lightweight-v2.2"},"backupFormat":2}
